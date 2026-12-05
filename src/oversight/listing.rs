@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 /// Which way a list is sorted, as `direction` in the URL.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpDirection"))]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
     /// Smallest first.

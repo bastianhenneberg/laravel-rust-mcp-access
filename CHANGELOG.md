@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.2.2 – unreleased
+
+The TypeScript of what the pages show comes from the same types serde sends, for an application that types its pages
+with laravel-rust-wayfinder.
+
+### Added
+
+- The `typescript` feature, off by default: `ListedToken`, `ListedAction`, `OfferedArea`, `Access`, `Outcome`,
+  `AreaState`, `oversight::Direction`, `oversight::tokens::TokenStatus` and `TokenSort` and
+  `oversight::actions::ActionSort` implement `ts_rs::TS` (ts-rs 12, with `serde-json-impl` for a logged call's
+  arguments). In TypeScript their names begin with `Mcp`, such as `McpToken` and `McpActionEntry`; timestamps are
+  `string`.
+
+### Semver
+
+A patch release: the feature is new and off by default, the derives sit behind it, and without it the crate builds as
+0.2.1 did; `cargo semver-checks` against 0.2.1 finds nothing, with and without the feature. With the feature on, ts-rs is
+public API, so a new major version of ts-rs will come with a new minor version of this crate.
+
 ## 0.2.1 – 2026-12-05
 
 ### Added

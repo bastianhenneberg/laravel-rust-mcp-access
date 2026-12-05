@@ -200,30 +200,37 @@ pub async fn last_clients_of(tokens: &[ApiToken]) -> laravel::Result<HashMap<i64
 
 /// A token as a page lists it, with the URL that revokes it.
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpToken"))]
 pub struct ListedToken {
     id: i64,
     name: String,
     areas: Vec<ListedArea>,
     every_area: bool,
     access: Access,
+    #[cfg_attr(feature = "typescript", ts(as = "String"))]
     created_at: Timestamp,
+    #[cfg_attr(feature = "typescript", ts(as = "Option<String>"))]
     last_used_at: Option<Timestamp>,
     last_client: Option<String>,
     connected: bool,
+    #[cfg_attr(feature = "typescript", ts(as = "String"))]
     expires_at: Timestamp,
     expired: bool,
     revoke: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
     holder: Option<ListedHolder>,
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpTokenArea"))]
 struct ListedArea {
     name: &'static str,
     label: &'static str,
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpTokenHolder"))]
 struct ListedHolder {
     name: String,
     href: Option<String>,

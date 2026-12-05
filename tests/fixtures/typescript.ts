@@ -1,0 +1,84 @@
+export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]: JsonValue } | null;
+
+/**
+ * An entry of the log as a page lists it: who did what with which token, and how it ended.
+ */
+export type McpActionEntry = { id: number, created_at: string, holder: string, holder_href: string | null, 
+/**
+ * What the holder is, when it isn't a user.
+ */
+holder_kind: string | null, 
+/**
+ * Done in the browser rather than through a token.
+ */
+via_browser: boolean, 
+/**
+ * Who did it in the browser.
+ */
+by: string | null, token: string, tool: string, arguments: JsonValue, outcome: McpActionOutcome, };
+
+/**
+ * How a call ended.
+ */
+export type McpActionOutcome = "done" | "invalid" | "denied" | "failed";
+
+/**
+ * What the log sorts by: only the time, which its indexes cover.
+ */
+export type McpActionSort = "created";
+
+/**
+ * An area offered for a new token: one switched off, or all while MCP is, is shown but can't be chosen.
+ */
+export type McpArea = { 
+/**
+ * The stable name stored with each token.
+ */
+name: string, 
+/**
+ * What people read on the page, or the key of its translation.
+ */
+label: string, 
+/**
+ * Whether a new token reaches it unless its owner unticks it.
+ */
+preselected: boolean, 
+/**
+ * Whether it is switched off for now.
+ */
+closed: boolean, };
+
+/**
+ * How far tokens reach into an [area](McpArea), as the installation's administrator switched it.
+ */
+export type McpAreaState = "on" | "read_only" | "off";
+
+/**
+ * Which way a list is sorted, as `direction` in the URL.
+ */
+export type McpDirection = "asc" | "desc";
+
+/**
+ * A token as a page lists it, with the URL that revokes it.
+ */
+export type McpToken = { id: number, name: string, areas: Array<McpTokenArea>, every_area: boolean, access: McpTokenAccess, created_at: string, last_used_at: string | null, last_client: string | null, connected: boolean, expires_at: string, expired: boolean, revoke: string | null, holder?: McpTokenHolder, };
+
+/**
+ * How far a token may act within its areas.
+ */
+export type McpTokenAccess = "read" | "read_write";
+
+export type McpTokenArea = { name: string, label: string, };
+
+export type McpTokenHolder = { name: string, href: string | null, kind: string | null, };
+
+/**
+ * What the list of tokens sorts by, as `sort` in the URL.
+ */
+export type McpTokenSort = "last_used" | "name" | "created";
+
+/**
+ * How a token stands, as the list filters by it.
+ */
+export type McpTokenStatus = "connected" | "idle" | "expired";
+

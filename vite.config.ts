@@ -16,7 +16,8 @@ export default defineConfig({
         printWidth: 120,
         tabWidth: 4,
         singleQuote: true,
-        ignorePatterns: ['**/*.md', 'target/**', 'skills-lock.json'],
+        // The TypeScript fixture is ts-rs's output as it comes, which tests/typescript.rs compares byte for byte.
+        ignorePatterns: ['**/*.md', 'target/**', 'skills-lock.json', 'tests/fixtures/typescript.ts'],
     },
     test: {
         environment: 'happy-dom',

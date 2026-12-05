@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-mcp-access"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version = "1.99"
 description = "MCP for Laravel for Rust applications, over API tokens that act with their holder's own rights."
@@ -57,11 +57,17 @@ serde_path_to_error = "0.1"
 unicode-general-category = "1.1"
 # The framework logs through tracing (MIT) and brings it along: a warning when a stored switch can't be read.
 tracing = "0.1"
+# Writes the TypeScript of the types pages show, only with the `typescript` feature (MIT, the most used Rust-to-TypeScript
+# crate, the one laravel-rust-wayfinder builds on); `serde-json-impl` for a logged call's arguments.
+ts-rs = { version = "12", optional = true, features = ["serde-json-impl"] }
 
 [features]
 # The pages for tokens, the log and the settings, rendered with Inertia, and `laravel mcp-access:ui`. Without it the
 # same routes answer JSON.
 ui = ["laravel-rust/inertia"]
+# The TypeScript of the types an application's pages show, such as `ListedToken`, through ts-rs: what
+# laravel-rust-wayfinder's `#[derive(Page)]` needs to type a page that passes them on.
+typescript = ["dep:ts-rs"]
 
 [dev-dependencies]
 laravel-rust = { version = "0.2.0", default-features = false, features = ["database", "database-postgres"] }

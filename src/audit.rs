@@ -79,6 +79,7 @@ impl McpAction {
 
 /// How a call ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpActionOutcome"))]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     /// It did what was asked.

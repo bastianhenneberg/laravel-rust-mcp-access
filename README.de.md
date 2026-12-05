@@ -31,6 +31,7 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 | Feature | Standard | Was es tut |
 | --- | --- | --- |
 | `ui` | nein | Die Einstellungsseite, mit Inertia gerendert, und `laravel mcp-access:ui`. Ohne es antworten dieselben Routen mit JSON. |
+| `typescript` | nein | `ts_rs::TS` für die Typen, die Seiten zeigen, etwa `ListedToken`, damit auch eine eigene Seite getypt ist, die sie weiterreicht (siehe [TypeScript](#typescript)). |
 
 ## 1. Installieren
 
@@ -352,6 +353,38 @@ pub async fn store(auth: Auth<User>) -> laravel::Result<View> {
 
 Für die Tokens aller und das Protokoll nehmen `oversight::tokens::list` und `oversight::actions::list` das `Visible`, das dein `McpAdministration` antwortet, und einen Filter, wie die Seiten.
 
+## TypeScript
+
+Mit dem Feature `typescript` implementieren die Typen, die eine Seite zeigt, das `TS` von [ts-rs](https://crates.io/crates/ts-rs). Ein Seiten-Struct von [laravel-rust-wayfinder](https://crates.io/crates/laravel-rust-wayfinder) kann sie dann enthalten, und `wayfinder:generate` schreibt ihr TypeScript neben das der Seite:
+
+```rust,ignore
+use laravel_rust_mcp_access::{ListedToken, OfferedArea};
+use laravel_rust_wayfinder::Page;
+
+#[derive(Page)]
+#[page("profile/Edit")]
+struct Edit {
+    tokens: Vec<ListedToken>,
+    areas: Vec<OfferedArea>,
+}
+```
+
+In TypeScript beginnen ihre Namen mit `Mcp`, wie die Seiten des Pakets sie nennen, damit sie nicht mit gleichnamigen Typen anderswo zusammenstoßen, etwa dem `Access` einer Anwendung:
+
+| Rust | TypeScript |
+| --- | --- |
+| `ListedToken` | `McpToken` |
+| `ListedAction` | `McpActionEntry` |
+| `OfferedArea` | `McpArea` |
+| `Access` | `McpTokenAccess` |
+| `Outcome` | `McpActionOutcome` |
+| `AreaState` | `McpAreaState` |
+| `oversight::Direction` | `McpDirection` |
+| `oversight::tokens::TokenStatus`, `TokenSort` | `McpTokenStatus`, `McpTokenSort` |
+| `oversight::actions::ActionSort` | `McpActionSort` |
+
+Zeitstempel sind `string`, wie serde sie schickt; die `arguments` eines protokollierten Aufrufs sind beliebiges JSON, `JsonValue`. Mit eingeschaltetem Feature gehört ts-rs zur öffentlichen API: Eine neue Hauptversion von ts-rs kommt mit einer neuen Minor-Version dieser Crate. Ohne das Feature wird nichts davon gebaut.
+
 ## Aktualisieren
 
 Nach `cargo update` mit `ui` `laravel mcp-access:ui` ausführen, damit die Seiten in `resources/js` zur neuen Version passen; `assert_ui_current` scheitert, bis das geschehen ist.
@@ -393,6 +426,7 @@ Was die Migration mit jedem Token macht:
 cargo clippy --all-targets --all-features --locked -- -D warnings
 cargo test --all-features --locked             # braucht PostgreSQL unter DATABASE_URL
 cargo test --no-default-features --locked      # ohne die Seiten
+MCP_ACCESS_BLESS=1 cargo test --all-features --test typescript   # die TypeScript-Fixture nach einer gewollten Änderung neu schreiben
 cargo deny check
 scripts/rust-like-ci.sh                        # die Rust-Jobs der CI mit deren Rust-Versionen, in Docker, mit eigenem PostgreSQL
 npm ci && npm run types:check && npm run check && npm test   # die Seiten, gegen Platzhalter für shadcn/ui

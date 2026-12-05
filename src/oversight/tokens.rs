@@ -24,6 +24,7 @@ const PER_PAGE: u64 = 25;
 
 /// How a token stands, as the list filters by it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpTokenStatus"))]
 #[serde(rename_all = "snake_case")]
 pub enum TokenStatus {
     /// Used within the last ten minutes: MCP over HTTP keeps no connection open.
@@ -41,6 +42,7 @@ impl TokenStatus {
 
 /// What the list of tokens sorts by, as `sort` in the URL.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpTokenSort"))]
 #[serde(rename_all = "snake_case")]
 pub enum TokenSort {
     /// When it was used last, never used ones at the end.

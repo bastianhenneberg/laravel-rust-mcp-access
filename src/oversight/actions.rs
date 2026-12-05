@@ -22,6 +22,7 @@ const PER_PAGE: u64 = 50;
 
 /// What the log sorts by: only the time, which its indexes cover.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpActionSort"))]
 #[serde(rename_all = "snake_case")]
 pub enum ActionSort {
     /// When it happened.
@@ -118,8 +119,10 @@ async fn within(visible: Condition, filter: &ActionFilter) -> laravel::Result<Pa
 
 /// An entry of the log as a page lists it: who did what with which token, and how it ended.
 #[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpActionEntry"))]
 pub struct ListedAction {
     id: i64,
+    #[cfg_attr(feature = "typescript", ts(as = "String"))]
     created_at: Timestamp,
     holder: String,
     holder_href: Option<String>,

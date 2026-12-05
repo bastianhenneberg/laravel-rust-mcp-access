@@ -31,6 +31,7 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 | Feature | Default | What it does |
 | --- | --- | --- |
 | `ui` | no | The settings page, rendered with Inertia, and `laravel mcp-access:ui`. Without it the same routes answer JSON. |
+| `typescript` | no | `ts_rs::TS` for the types pages show, such as `ListedToken`, so a page of yours that passes them on is typed too (see [TypeScript](#typescript)). |
 
 ## 1. Install
 
@@ -352,6 +353,38 @@ pub async fn store(auth: Auth<User>) -> laravel::Result<View> {
 
 For everyone's tokens and the log, `oversight::tokens::list` and `oversight::actions::list` take the `Visible` your `McpAdministration` answers and a filter, as the pages do.
 
+## TypeScript
+
+With the `typescript` feature, the types a page shows implement [ts-rs](https://crates.io/crates/ts-rs)'s `TS`. A page struct of [laravel-rust-wayfinder](https://crates.io/crates/laravel-rust-wayfinder) can then hold them, and `wayfinder:generate` writes their TypeScript next to the page's:
+
+```rust,ignore
+use laravel_rust_mcp_access::{ListedToken, OfferedArea};
+use laravel_rust_wayfinder::Page;
+
+#[derive(Page)]
+#[page("profile/Edit")]
+struct Edit {
+    tokens: Vec<ListedToken>,
+    areas: Vec<OfferedArea>,
+}
+```
+
+In TypeScript their names begin with `Mcp`, as the package's own pages call them, so they don't clash with types of the same name elsewhere, such as an application's `Access`:
+
+| Rust | TypeScript |
+| --- | --- |
+| `ListedToken` | `McpToken` |
+| `ListedAction` | `McpActionEntry` |
+| `OfferedArea` | `McpArea` |
+| `Access` | `McpTokenAccess` |
+| `Outcome` | `McpActionOutcome` |
+| `AreaState` | `McpAreaState` |
+| `oversight::Direction` | `McpDirection` |
+| `oversight::tokens::TokenStatus`, `TokenSort` | `McpTokenStatus`, `McpTokenSort` |
+| `oversight::actions::ActionSort` | `McpActionSort` |
+
+Timestamps are `string`, as serde sends them; a logged call's `arguments` are any JSON, `JsonValue`. ts-rs is part of the public API with this feature on: a new major version of ts-rs comes with a new minor version of this crate. Without the feature nothing of it is built.
+
 ## Updating
 
 After `cargo update`, run `laravel mcp-access:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do.
@@ -393,6 +426,7 @@ What the migration does with each token:
 cargo clippy --all-targets --all-features --locked -- -D warnings
 cargo test --all-features --locked             # needs PostgreSQL at DATABASE_URL
 cargo test --no-default-features --locked      # without the pages
+MCP_ACCESS_BLESS=1 cargo test --all-features --test typescript   # rewrite the TypeScript fixture after an intended change
 cargo deny check
 scripts/rust-like-ci.sh                        # CI's Rust jobs with the Rust CI pins, in Docker, with its own PostgreSQL
 npm ci && npm run types:check && npm run check && npm test   # the pages, against stand-ins for shadcn/ui

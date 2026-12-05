@@ -16,6 +16,7 @@ pub const WRITE: Ability = Ability::new("mcp:write", "mcp-access.tokens.write");
 
 /// How far a token may act within its areas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpTokenAccess"))]
 #[serde(rename_all = "snake_case")]
 pub enum Access {
     /// Only the tools that read.
@@ -143,6 +144,7 @@ impl Areas {
 
 /// An area offered for a new token: one switched off, or all while MCP is, is shown but can't be chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpArea"))]
 pub struct OfferedArea {
     /// The stable name stored with each token.
     pub name: &'static str,

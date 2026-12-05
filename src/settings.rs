@@ -11,6 +11,7 @@ use crate::switch::endpoint;
 
 /// How far tokens reach into an [area](McpArea), as the installation's administrator switched it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpAreaState"))]
 #[serde(rename_all = "snake_case")]
 pub enum AreaState {
     /// As far as each token and its holder may.
