@@ -56,6 +56,12 @@ describe.each(['de', 'en'])('MCP actions (%s)', (locale) => {
         expect(screen.queryByText(/Ada Lovelace/)).toBeNull();
     });
 
+    it('shows arguments that are no object as their JSON', () => {
+        renderIn(<McpActionsSection actions={[{ ...done, arguments: ['Nora', 2] }]} />);
+
+        expect(screen.getByText('["Nora",2]')).toBeTruthy();
+    });
+
     it('tells a service account apart and what a person did to it in the browser', () => {
         const browser: McpActionEntry = {
             ...done,

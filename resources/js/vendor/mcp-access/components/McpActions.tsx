@@ -9,6 +9,9 @@ import { type McpTableColumn, type McpTableFilter, type McpTableProps, useDataTa
 
 type Outcome = 'done' | 'invalid' | 'denied' | 'failed';
 
+/** Any JSON: a tool's arguments are an object, what the application logs from the browser may be anything. */
+type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+
 /** An entry of the log: a call of a tool that writes, refused ones included. */
 export interface McpActionEntry {
     id: number;
@@ -25,7 +28,7 @@ export interface McpActionEntry {
     by?: string | null;
     token: string;
     tool: string;
-    arguments: Record<string, unknown>;
+    arguments: Json;
     outcome: Outcome;
 }
 
@@ -35,6 +38,17 @@ const OUTCOMES: Record<Outcome, { name: MessageKey; variant: 'secondary' | 'outl
     denied: { name: 'mcp-access.actions.outcomes.denied', variant: 'destructive' },
     failed: { name: 'mcp-access.actions.outcomes.failed', variant: 'destructive' },
 };
+
+// The fields of an object one by one, anything else as its JSON.
+function shownArguments(json: Json) {
+    if (json === null || typeof json !== 'object' || Array.isArray(json)) {
+        return JSON.stringify(json);
+    }
+
+    return Object.entries(json)
+        .map(([name, value]) => `${name}: ${JSON.stringify(value)}`)
+        .join(', ');
+}
 
 // A narrow screen breaks a tool's name after one of its words, not in the middle of one...
 function breakable(name: string) {
@@ -147,9 +161,7 @@ export function McpActionLog({
             showFrom: 'lg',
             cell: (action) => (
                 <span className="font-mono text-xs break-all text-muted-foreground">
-                    {Object.entries(action.arguments)
-                        .map(([name, value]) => `${name}: ${JSON.stringify(value)}`)
-                        .join(', ')}
+                    {shownArguments(action.arguments)}
                 </span>
             ),
         },

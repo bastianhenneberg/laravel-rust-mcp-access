@@ -17,6 +17,11 @@ with laravel-rust-wayfinder.
   arguments). In TypeScript their names begin with `Mcp`, such as `McpToken` and `McpActionEntry`; timestamps are
   `string`.
 
+### Fixed
+
+- The log's page shows arguments that are no object, which `record_from_browser` takes as any JSON, as their JSON;
+  before, it listed an array's items or a text's letters one by one. Run `laravel mcp-access:ui` to update the page.
+
 ### Semver
 
 A patch release: the feature is new and off by default, the derives sit behind it, and without it the crate builds as
