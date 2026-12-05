@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## 0.2.2 – unreleased
+## 0.2.2 – 2026-12-05
 
 The TypeScript of what the pages show comes from the same types serde sends, for an application that types its pages
 with laravel-rust-wayfinder.

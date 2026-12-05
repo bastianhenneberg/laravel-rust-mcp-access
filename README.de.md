@@ -383,7 +383,7 @@ In TypeScript beginnen ihre Namen mit `Mcp`, wie die Seiten des Pakets sie nenne
 | `oversight::tokens::TokenStatus`, `TokenSort` | `McpTokenStatus`, `McpTokenSort` |
 | `oversight::actions::ActionSort` | `McpActionSort` |
 
-Zeitstempel sind `string`, wie serde sie schickt; die `arguments` eines protokollierten Aufrufs sind beliebiges JSON, `JsonValue`. Mit eingeschaltetem Feature gehört ts-rs zur öffentlichen API: Eine neue Hauptversion von ts-rs kommt mit einer neuen Minor-Version dieser Crate. Ohne das Feature wird nichts davon gebaut.
+Zeitstempel sind `string`, wie serde sie schickt; die `arguments` eines protokollierten Aufrufs sind beliebiges JSON, `JsonValue`. Diesen Namen gibt ts-rs selbst `serde_json::Value`, ohne `Mcp` davor: Eine Crate, die ihn ebenfalls über ts-rs mitbringt, deklariert ihn gleich, ein eigener Typ namens `JsonValue` stößt aber mit ihm zusammen; nenne deinen dann anders. Mit eingeschaltetem Feature gehört ts-rs zur öffentlichen API: Eine neue Hauptversion von ts-rs kommt mit einer neuen Minor-Version dieser Crate. Ohne das Feature wird nichts davon gebaut.
 
 ## Aktualisieren
 

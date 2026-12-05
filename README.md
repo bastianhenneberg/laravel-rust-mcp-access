@@ -383,7 +383,7 @@ In TypeScript their names begin with `Mcp`, as the package's own pages call them
 | `oversight::tokens::TokenStatus`, `TokenSort` | `McpTokenStatus`, `McpTokenSort` |
 | `oversight::actions::ActionSort` | `McpActionSort` |
 
-Timestamps are `string`, as serde sends them; a logged call's `arguments` are any JSON, `JsonValue`. ts-rs is part of the public API with this feature on: a new major version of ts-rs comes with a new minor version of this crate. Without the feature nothing of it is built.
+Timestamps are `string`, as serde sends them; a logged call's `arguments` are any JSON, `JsonValue`. That name is ts-rs's own for `serde_json::Value`, without the `Mcp` prefix: a crate that brings it through ts-rs too declares it alike, but a type of your own called `JsonValue` clashes with it, so name yours otherwise. ts-rs is part of the public API with this feature on: a new major version of ts-rs comes with a new minor version of this crate. Without the feature nothing of it is built.
 
 ## Updating
 
