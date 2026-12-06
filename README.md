@@ -26,7 +26,7 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 - `laravel-rust` 0.2 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switches are kept
 - `laravel-rust-api-tokens` 0.2, set up as its README says, for the same holder type
 - `schemars` 1, to derive the schema of your tools' arguments
-- A `users` table, or whatever holds your tokens. PostgreSQL, MySQL and SQLite are tested, MySQL as 8.4; MariaDB takes MySQL's SQL, without tests of its own.
+- A `users` table, or whatever holds your tokens. PostgreSQL, MySQL 8.4, MariaDB 11.8 and SQLite are tested.
 
 | Feature | Default | What it does |
 | --- | --- | --- |
@@ -407,7 +407,7 @@ After `cargo update`, run `laravel mcp-access:ui` with `ui`, so the pages in `re
 What the migration does with each token:
 
 - Same id, same hash of its secret, same holder, name and times of use. Its areas become its abilities, and `mcp:write` is added unless it only read.
-- A token that never expired works for 365 days from the migration, the longest an API token may, and the migration logs a warning with their number once it has committed; one with an expiry keeps it, an expired one stays expired, and a revoked one was deleted in 0.1 and stays gone. On PostgreSQL no new token gets the id of an old one, revoked ones included; see [Limitations](#limitations) for MySQL and SQLite.
+- A token that never expired works for 365 days from the migration, the longest an API token may, and the migration logs a warning with their number once it has committed; one with an expiry keeps it, an expired one stays expired, and a revoked one was deleted in 0.1 and stays gone. On PostgreSQL no new token gets the id of an old one, revoked ones included; see [Limitations](#limitations) for MySQL, MariaDB and SQLite.
 - The client that used it last moves to `mcp_token_clients`.
 - An MCP token whose id an API token already has can't move. It stops working, its log entries keep its name but no longer its id, and the migration logs a warning with their number. Only applications that issued API tokens before can have such tokens; their holders need new ones.
 - The log keeps every entry: those made in the browser keep who made them in columns of their own, `by` leaves their arguments. A `by` from before holders had kinds names a holder of the entry's own kind, as both were users then. An entry whose arguments weren't an object kept no `by`, and stays `Origin::Unrecorded` rather than being put down to anyone.
@@ -415,7 +415,7 @@ What the migration does with each token:
 ## Limitations
 
 - **Switches broken before their first read.** That area states were stored at all is noted by the first read through `McpSettings` (the settings page, issuing a token, any MCP request). States stored without such a read, only by `feature::all()` or by 0.1.1 and earlier, that break or are deleted before one count as never stored and open every area; so do states that are deleted while the note itself is no longer JSON. Closing this would need the framework's feature store to write a value and its note together, which it doesn't offer publicly.
-- **The upgrade from 0.1 undoes itself only on PostgreSQL and SQLite.** There it runs in one transaction, and on PostgreSQL it moves the sequence beyond every id an MCP token ever had. MySQL commits each change of a table at once, so an upgrade that fails halfway stays halfway: one that stopped at the log's check, as up to 0.2.2, finishes when `laravel migrate` runs again, any other has to be finished by hand. On MySQL and SQLite a new token may get the id of a token revoked last in 0.1. That id opens nothing, as the old secret doesn't match the new token, and the log had already let go of it.
+- **The upgrade from 0.1 undoes itself only on PostgreSQL and SQLite.** There it runs in one transaction, and on PostgreSQL it moves the sequence beyond every id an MCP token ever had. MySQL and MariaDB commit each change of a table at once, so an upgrade that fails halfway stays halfway: one that stopped at the log's check, as up to 0.2.2, finishes when `laravel migrate` runs again, any other has to be finished by hand. On MySQL, MariaDB and SQLite a new token may get the id of a token revoked last in 0.1. That id opens nothing, as the old secret doesn't match the new token, and the log had already let go of it.
 - **The tokens' limits are the API tokens'.** Throttling, lookups at once and the token limit hold as `laravel-rust-api-tokens` describes them, with its own limitations.
 - **No sessions, no notifications.** The endpoint answers each request on its own; it sends nothing unasked.
 - **Clients from mid-2025 on.** Protocol version 2025-03-26 isn't offered: a client that speaks only that one, such as one built on the TypeScript SDK before 1.13, gets 2025-11-25 back from `initialize` and stops there with its own message. A request after `initialize` without `MCP-Protocol-Version` gets `400` with `-32020`.
@@ -424,11 +424,11 @@ What the migration does with each token:
 
 ```sh
 cargo clippy --all-targets --all-features --locked -- -D warnings
-cargo test --all-features --locked             # against the database at DATABASE_URL: postgres://, mysql:// or sqlite://
+cargo test --all-features --locked             # against the database at DATABASE_URL: postgres://, mysql://, mariadb:// or sqlite://
 cargo test --no-default-features --locked      # without the pages
 MCP_ACCESS_BLESS=1 cargo test --all-features --test typescript   # rewrite the TypeScript fixture after an intended change
 cargo deny check
-scripts/rust-like-ci.sh                        # CI's Rust jobs with the Rust CI pins, in Docker, with its own PostgreSQL, MySQL and SQLite
+scripts/rust-like-ci.sh                        # CI's Rust jobs with the Rust CI pins, in Docker, with its own PostgreSQL, MySQL, MariaDB and SQLite
 npm ci && npm run types:check && npm run check && npm test   # the pages, against stand-ins for shadcn/ui
 ```
 

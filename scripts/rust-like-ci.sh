@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Runs the steps of CI's Rust, Core alone and database jobs with the Rust they use, .github/rust-version, in the
-# official rust image, against a Postgres 18 and a MySQL 8.4 of their own as CI's services, and SQLite. The local
-# toolchain may be another one, and a newer clippy finds what an older one doesn't. `scripts/rust-like-ci.sh 1.101.0`
-# tries another version, as before raising .github/rust-version. Run it on a clean checkout: `cargo package` refuses
-# uncommitted changes.
+# official rust image, against a Postgres 18, a MySQL 8.4 and a MariaDB 11.8 of their own as CI's services, and SQLite.
+# The local toolchain may be another one, and a newer clippy finds what an older one doesn't. `scripts/rust-like-ci.sh
+# 1.101.0` tries another version, as before raising .github/rust-version. Run it on a clean checkout: `cargo package`
+# refuses uncommitted changes.
 #
 # Downloads and builds are kept in ~/.cache/laravel-rust-mcp-access-ci/<version>, owned by you; delete the folder to free
 # the space. The databases and their network are removed at the end.
@@ -20,7 +20,7 @@ printf 'FROM rust:%s\nRUN rustup component add rustfmt clippy\n' "$version" |
     docker build -q -t "$image" - >/dev/null
 
 cleanup() {
-    docker rm -fv "$run-postgres" "$run-mysql" >/dev/null 2>&1 || true
+    docker rm -fv "$run-postgres" "$run-mysql" "$run-mariadb" >/dev/null 2>&1 || true
     docker network rm "$run" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -29,8 +29,11 @@ docker run -d --name "$run-postgres" --network "$run" --network-alias postgres \
     -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=laravel postgres:18-alpine >/dev/null
 docker run -d --name "$run-mysql" --network "$run" --network-alias mysql \
     -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=laravel mysql:8.4 >/dev/null
+docker run -d --name "$run-mariadb" --network "$run" --network-alias mariadb \
+    -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=laravel mariadb:11.8 >/dev/null
 until docker exec "$run-postgres" pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1; do sleep 1; done
 until docker exec "$run-mysql" mysqladmin ping -h 127.0.0.1 -proot >/dev/null 2>&1; do sleep 1; done
+until docker exec "$run-mariadb" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1; do sleep 1; done
 
 # As yourself, so nothing in the repository or the cache belongs to root.
 docker run --rm --network "$run" --user "$(id -u):$(id -g)" \
@@ -48,6 +51,7 @@ docker run --rm --network "$run" --user "$(id -u):$(id -g)" \
         step cargo clippy --all-targets --no-default-features --locked -- -D warnings
         step cargo test --no-default-features --locked
         DATABASE_URL=mysql://root:root@mysql:3306/laravel step cargo test --all-features --locked
+        DATABASE_URL=mariadb://root:root@mariadb:3306/laravel step cargo test --all-features --locked
         DATABASE_URL="sqlite:///tmp/mcp-access.sqlite?mode=rwc" step cargo test --all-features --locked
         RUSTDOCFLAGS="-D warnings" step cargo doc --no-deps --all-features --features laravel-rust/database-postgres --locked
         step cargo package --locked --features laravel-rust/database-postgres

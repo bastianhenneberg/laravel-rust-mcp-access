@@ -26,7 +26,7 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 - `laravel-rust` 0.2 mit einem Datenbanktreiber und die Tabelle `features` (`laravel::feature::table!()`), in der die Schalter liegen
 - `laravel-rust-api-tokens` 0.2, eingerichtet wie in seiner README, für denselben Inhaber-Typ
 - `schemars` 1, um das Schema der Argumente deiner Werkzeuge abzuleiten
-- Eine Tabelle `users`, oder was sonst deine Tokens hält. Getestet sind PostgreSQL, MySQL und SQLite, MySQL als 8.4; MariaDB nimmt das SQL von MySQL, ohne eigene Tests.
+- Eine Tabelle `users`, oder was sonst deine Tokens hält. Getestet sind PostgreSQL, MySQL 8.4, MariaDB 11.8 und SQLite.
 
 | Feature | Standard | Was es tut |
 | --- | --- | --- |
@@ -407,7 +407,7 @@ Nach `cargo update` mit `ui` `laravel mcp-access:ui` ausführen, damit die Seite
 Was die Migration mit jedem Token macht:
 
 - Gleiche ID, gleicher Hash seines Geheimnisses, gleicher Inhaber, Name und gleiche Nutzungszeiten. Seine Bereiche werden seine Fähigkeiten, und `mcp:write` kommt dazu, außer es durfte nur lesen.
-- Ein Token, das nie ablief, gilt ab der Migration 365 Tage, so lange, wie ein API-Token höchstens gelten darf, und die Migration schreibt eine Warnung mit ihrer Zahl ins Log, sobald sie committet ist; eines mit Ablauf behält ihn, ein abgelaufenes bleibt abgelaufen, und ein widerrufenes hat 0.1 gelöscht, es bleibt weg. Auf PostgreSQL bekommt kein neues Token die ID eines alten, auch nicht eines widerrufenen; zu MySQL und SQLite siehe [Grenzen](#grenzen).
+- Ein Token, das nie ablief, gilt ab der Migration 365 Tage, so lange, wie ein API-Token höchstens gelten darf, und die Migration schreibt eine Warnung mit ihrer Zahl ins Log, sobald sie committet ist; eines mit Ablauf behält ihn, ein abgelaufenes bleibt abgelaufen, und ein widerrufenes hat 0.1 gelöscht, es bleibt weg. Auf PostgreSQL bekommt kein neues Token die ID eines alten, auch nicht eines widerrufenen; zu MySQL, MariaDB und SQLite siehe [Grenzen](#grenzen).
 - Der Client, der es zuletzt genutzt hat, zieht nach `mcp_token_clients` um.
 - Ein MCP-Token, dessen ID schon ein API-Token hat, kann nicht umziehen. Es hört auf zu wirken, seine Protokolleinträge behalten seinen Namen, aber nicht mehr seine ID, und die Migration schreibt eine Warnung mit ihrer Zahl ins Log. Solche Tokens kann es nur in Anwendungen geben, die vorher schon API-Tokens ausgestellt haben; ihre Inhaber brauchen neue.
 - Das Protokoll behält jeden Eintrag: Die im Browser gemachten behalten, wer sie gemacht hat, in eigenen Spalten, `by` verlässt ihre Argumente. Ein `by` aus der Zeit, bevor Inhaber Arten hatten, nennt einen Inhaber von der Art des Eintrags, denn damals waren beide Benutzer. Ein Eintrag, dessen Argumente kein Objekt waren, hat kein `by` behalten und bleibt `Origin::Unrecorded`, statt jemandem zugeschrieben zu werden.
@@ -415,7 +415,7 @@ Was die Migration mit jedem Token macht:
 ## Grenzen
 
 - **Schalter, die vor ihrem ersten Lesen kaputtgehen.** Dass überhaupt Zustände der Bereiche gespeichert wurden, merkt sich das erste Lesen über `McpSettings` (die Einstellungsseite, das Ausstellen eines Tokens, jede MCP-Anfrage). Zustände, die ohne ein solches Lesen gespeichert wurden, nur von `feature::all()` oder von 0.1.1 und früher, und vor einem kaputtgehen oder gelöscht werden, gelten als nie gespeichert und öffnen jeden Bereich; ebenso Zustände, die gelöscht werden, während das Merkzeichen selbst kein JSON mehr ist. Das zu schließen bräuchte einen Feature-Speicher des Frameworks, der einen Wert und sein Merkzeichen zusammen schreibt, und den bietet er nicht öffentlich an.
-- **Der Umstieg von 0.1 macht sich nur auf PostgreSQL und SQLite selbst rückgängig.** Dort läuft er in einer Transaktion, und auf PostgreSQL rückt er die Sequenz hinter jede ID, die ein MCP-Token je hatte. MySQL committet jede Änderung einer Tabelle sofort, ein Umstieg, der mittendrin scheitert, bleibt also halb: einer, der an der Prüfung des Protokolls stehen blieb wie bis 0.2.2, wird fertig, wenn `laravel migrate` noch einmal läuft, jeder andere muss von Hand zu Ende gebracht werden. Auf MySQL und SQLite kann ein neues Token die ID eines Tokens bekommen, das in 0.1 zuletzt widerrufen wurde. Diese ID öffnet nichts, denn das alte Geheimnis passt nicht zum neuen Token, und das Protokoll hatte sie schon losgelassen.
+- **Der Umstieg von 0.1 macht sich nur auf PostgreSQL und SQLite selbst rückgängig.** Dort läuft er in einer Transaktion, und auf PostgreSQL rückt er die Sequenz hinter jede ID, die ein MCP-Token je hatte. MySQL und MariaDB committen jede Änderung einer Tabelle sofort, ein Umstieg, der mittendrin scheitert, bleibt also halb: einer, der an der Prüfung des Protokolls stehen blieb wie bis 0.2.2, wird fertig, wenn `laravel migrate` noch einmal läuft, jeder andere muss von Hand zu Ende gebracht werden. Auf MySQL, MariaDB und SQLite kann ein neues Token die ID eines Tokens bekommen, das in 0.1 zuletzt widerrufen wurde. Diese ID öffnet nichts, denn das alte Geheimnis passt nicht zum neuen Token, und das Protokoll hatte sie schon losgelassen.
 - **Die Grenzen der Tokens sind die der API-Tokens.** Drossel, gleichzeitige Abfragen und die Token-Grenze gelten, wie `laravel-rust-api-tokens` sie beschreibt, mit dessen eigenen Grenzen.
 - **Keine Sitzungen, keine Benachrichtigungen.** Der Endpunkt beantwortet jede Anfrage für sich; ungefragt schickt er nichts.
 - **Clients ab Mitte 2025.** Die Protokollversion 2025-03-26 bietet er nicht an: Ein Client, der nur diese spricht, etwa einer auf dem TypeScript-SDK vor 1.13, bekommt von `initialize` 2025-11-25 zurück und hört dort mit seiner eigenen Meldung auf. Eine Anfrage nach `initialize` ohne `MCP-Protocol-Version` bekommt `400` mit `-32020`.
@@ -424,11 +424,11 @@ Was die Migration mit jedem Token macht:
 
 ```sh
 cargo clippy --all-targets --all-features --locked -- -D warnings
-cargo test --all-features --locked             # gegen die Datenbank unter DATABASE_URL: postgres://, mysql:// oder sqlite://
+cargo test --all-features --locked             # gegen die Datenbank unter DATABASE_URL: postgres://, mysql://, mariadb:// oder sqlite://
 cargo test --no-default-features --locked      # ohne die Seiten
 MCP_ACCESS_BLESS=1 cargo test --all-features --test typescript   # die TypeScript-Fixture nach einer gewollten Änderung neu schreiben
 cargo deny check
-scripts/rust-like-ci.sh                        # die Rust-Jobs der CI mit deren Rust-Versionen, in Docker, mit eigenem PostgreSQL, MySQL und SQLite
+scripts/rust-like-ci.sh                        # die Rust-Jobs der CI mit deren Rust-Versionen, in Docker, mit eigenem PostgreSQL, MySQL, MariaDB und SQLite
 npm ci && npm run types:check && npm run check && npm test   # die Seiten, gegen Platzhalter für shadcn/ui
 ```
 

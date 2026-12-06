@@ -11,7 +11,7 @@ use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::{ApiToken, HasApiTokens};
 use laravel_rust_mcp_access::{
     ARGUMENTS_UNREADABLE, Access, AreaState, ListedToken, McpAction, McpSettings, Origin, Outcome, WRITE, is_connected,
-    prune, reaches,
+    prune, reaches, record_from_browser,
 };
 use serde_json::Value;
 
@@ -732,6 +732,41 @@ async fn a_token_reaches_no_area_its_holder_may_not_reach_whatever_it_was_given(
     update!(ada { is_admin: true }).await?;
     assert!(reaches(&ada, &token, Area::Admin).await?);
     assert_eq!(listed(&app, plain).await, ["admin_users_count", "admin_request_shown"]);
+
+    Ok(())
+}
+
+/// The log's check can't name `token_id` on MySQL and MariaDB, so there the package's own ways of logging keep it
+/// right: a token's id only with a call through the token, gone with the token.
+#[laravel::test(app = common::create)]
+async fn the_log_keeps_a_tokens_id_only_for_a_call_through_it(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let token = ada.token(&[Area::Notes], Access::ReadWrite).await?;
+    call(&app, &token, "notes_add", json!({ "body": "Milk" })).await;
+    call(&app, &token, "notes_add", json!({ "body": "" })).await;
+    record_from_browser(&ada, &ada, "notes_cleared", json!({})).await?;
+    let with_token_id = async || {
+        laravel::db::table("mcp_actions")
+            .filter(laravel::db::col("token_id").is_not_null())
+            .count()
+            .await
+    };
+    let token_id_without_its_call = async || {
+        laravel::db::query!(
+            "SELECT COUNT(*) FROM mcp_actions
+            WHERE token_id IS NOT NULL
+                AND (token_name IS NULL OR by_type IS NOT NULL OR by_id IS NOT NULL OR by_name IS NOT NULL)"
+        )
+        .scalar::<i64>()
+        .await
+    };
+
+    assert_eq!(with_token_id().await?, 2);
+    assert_eq!(token_id_without_its_call().await?, Some(0));
+
+    ada.revoke_tokens().await?;
+    assert_eq!(with_token_id().await?, 0);
+    assert_eq!(McpAction::query().count().await?, 3);
 
     Ok(())
 }
