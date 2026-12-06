@@ -1,4 +1,5 @@
-//! What the package tells the application's listeners when what is switched for MCP changes.
+//! What the package tells the application's listeners when what is switched for MCP changes, and when the overview
+//! revokes tokens.
 
 mod common;
 
@@ -6,8 +7,10 @@ use common::{Area, User};
 use laravel::event::{self, Event};
 use laravel::model::update;
 use laravel::testing::prelude::*;
+use laravel_rust_api_tokens::events::TokensRevoked;
+use laravel_rust_api_tokens::{ApiToken, USER};
 use laravel_rust_mcp_access::events::McpSettingsChanged;
-use laravel_rust_mcp_access::{AreaState, McpSettings};
+use laravel_rust_mcp_access::{Access, AreaState, McpSettings};
 
 fn switches(settings: &McpSettings) -> (bool, AreaState, AreaState) {
     (
@@ -95,6 +98,49 @@ async fn the_settings_page_and_the_commands_tell_their_changes(app: Application)
                 (true, AreaState::On, AreaState::Off)
             ],
         ]
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_overview_tells_each_token_it_revokes(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    for _ in 0..3 {
+        ada.token(&[Area::Notes], Access::ReadWrite).await?;
+    }
+    let ids: Vec<i64> = ApiToken::query()
+        .order_by(ApiToken::id.asc())
+        .pluck(ApiToken::id)
+        .await?;
+    let events = event::fake();
+
+    app.delete(format!("/oversight/mcp/tokens/{}", ids[0]))
+        .header("accept", "application/json")
+        .acting_as(&ada)
+        .await
+        .assert_no_content();
+    app.delete(format!("/oversight/mcp/holders/user/{}/tokens", ada.id))
+        .header("accept", "application/json")
+        .acting_as(&ada)
+        .await
+        .assert_no_content();
+
+    let revoked: Vec<(String, i64, Vec<i64>)> = events
+        .dispatched::<TokensRevoked>()
+        .iter()
+        .map(|event| {
+            let ids = event.tokens.iter().map(|token| token.id).collect();
+            (event.holder_type.clone(), event.holder_id, ids)
+        })
+        .collect();
+    assert_eq!(
+        revoked,
+        [
+            (USER.to_owned(), ada.id, vec![ids[0]]),
+            (USER.to_owned(), ada.id, vec![ids[1], ids[2]]),
+        ],
+        "one event for the single token, one naming both of the rest"
     );
 
     Ok(())

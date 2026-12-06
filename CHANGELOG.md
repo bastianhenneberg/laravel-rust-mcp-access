@@ -19,6 +19,10 @@ What is switched for MCP is told as an event, for an audit log or anything else 
 
 - `McpSettings::save` and the two commands read the switches before they store them, to tell whether anything changed;
   the commands now switch in a transaction.
+- "Revoke all" on the overview goes through `revoke_tokens_held_by` of laravel-rust-api-tokens instead of a query of
+  its own: the tokens are read under a lock and `TokensRevoked` names them, as for a single token revoked there through
+  `ApiToken::revoke`. An application's listeners of that event now hear of both.
+- Requires laravel-rust-api-tokens 0.2.3 or later, which brings `revoke_tokens_held_by` and the events.
 
 ### Semver
 
