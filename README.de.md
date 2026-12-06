@@ -297,6 +297,17 @@ In URLs und Filtern steht ein Inhaber als `<art>:<id>`, etwa `user:5`; alles and
 
 `issue(&user, NewToken { name, access, areas, expires_in_days })` stellt ein API-Token für MCP-Clients aus und gibt es einmal im Klartext zurück. Stelle vorher fest, dass der Fragende der Benutzer ist, etwa mit seinem Passwort. `access` ist `Access::Read` oder `Access::ReadWrite`, `areas` sind die Bereiche, die es erreicht, und ohne `expires_in_days` gilt es so lange, wie die API-Tokens ein Token gelten lassen. Seine Fehler sind `AREAS_REQUIRED` und `AREA_CLOSED` unter `areas` (ein Bereich, den der Inhaber nicht erreichen oder vergeben darf, oder ein ausgeschalteter), `WRITE_CLOSED` unter `access` und die der API-Tokens, etwa für den Namen oder zu viele Tokens. `MESSAGES` führt die Fehler des Pakets mit einem Namen auf, etwa `mcp_access_area_closed`; übersetze über diese Namen, denn der englische Text darf sich in einem Patch ändern. `offered_to(&user)` listet die Bereiche, die ein Benutzer einem neuen Token geben darf, `reaches(&user, &token, area)`, ob das `ApiToken` eines Benutzers einen Bereich erreicht, `access_of` und `is_connected` sagen etwas über ein Token, und `ListedToken` ist ein Token, wie eine Seite es zeigt, mit der URL, die es widerruft. Sein `every_area` sagt, dass es jede Fähigkeit bekommen hat (`*`) und damit jeden Bereich erreicht, den sein Inhaber erreichen darf, auch einen später hinzugekommenen. `ListedToken::all::<Area>(user.tokens().await?, |token| route!(destroy, token))` listet die Tokens eines Inhabers und liest die Clients, die sie zuletzt benutzt haben, mit einer Abfrage, egal wie viele es sind; `last_clients_of(&tokens)` gibt die Namen dieser Clients nach Token-ID für eine eigene Liste, etwa die eines Werkzeugs. `McpRequest` lässt das Geheimnis des Tokens und die Header seiner Anfrage aus seiner Debug-Ausgabe weg.
 
+## Ereignisse
+
+MCP an- oder abschalten oder den Zustand eines Bereichs ändern meldet
+`laravel_rust_mcp_access::events::McpSettingsChanged` mit den Schaltern vorher und nachher, in der Transaktion, die sie
+speichert, und nur, wenn sich etwas geändert hat: von der Einstellungsseite, aus `McpSettings::save` und den Befehlen
+`mcp-access:enable` und `mcp-access:disable` gleichermaßen. Höre mit `#[listener(at_dispatch)]` darauf, um in derselben
+Transaktion zu handeln, etwa um einen Eintrag ins Änderungsprotokoll zu schreiben; vergleiche beide Stände mit
+`is_enabled()` und `state(area)` für jeden deiner Bereiche. Wer geschaltet hat, sagt das Ereignis nicht: Der Listener
+läuft in der Anfrage oder dem Befehl, der es tat, und liest es von dort. Tokens sind API-Tokens: laravel-rust-api-tokens
+meldet, wann sie ausgestellt und widerrufen werden, auch wenn die Übersicht eines oder alle eines Inhabers widerruft.
+
 ## Die Routen
 
 | Methode | Pfad | Mit `ui` | Als JSON |

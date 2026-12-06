@@ -305,7 +305,7 @@ page, `McpSettings::save` and the `mcp-access:enable` and `mcp-access:disable` c
 `#[listener(at_dispatch)]` to act in the same transaction, such as to write an audit log entry; compare the two with
 `is_enabled()` and `state(area)` for each of your areas. The event doesn't say who switched: the listener runs in the
 request or command that did, and reads that from there. Tokens are API tokens: laravel-rust-api-tokens tells when they
-are issued and revoked.
+are issued and revoked, also when the overview revokes one or all of a holder's.
 
 ## The routes
 
