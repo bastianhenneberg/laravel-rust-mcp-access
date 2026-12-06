@@ -4,7 +4,9 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.2.3 – 2026-12-06
+
+The upgrade from 0.1 runs on MySQL and MariaDB, and finishes where 0.2.2 left it halfway.
 
 ### Fixed
 
