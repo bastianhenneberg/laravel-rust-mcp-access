@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- The migration `mcp_tokens_become_api_tokens` runs on MySQL. MySQL refuses a check on a column whose foreign key sets
+  it to null, and the log's check `mcp_actions_origin_check` named `token_id`: every application on MySQL stopped
+  there. On MySQL and MariaDB the check now leaves `token_id` out, as the package writes it only together with
+  `token_name`; on PostgreSQL and SQLite it is the same check as before, and nothing changes where the migration ran.
+  The migration stays the one file it was rather than a new one, because applications that already ran it must not
+  run it again, and on MySQL it never got through.
+- On MySQL, run `laravel migrate` again after the upgrade stopped at that check: MySQL commits each change of a table at
+  once, so that run left everything before the check done and the migration unrecorded. The migration notices this
+  and adds only the check. The warnings that run would have logged, of tokens that never expired or couldn't move,
+  are not logged again.
+- On MySQL and MariaDB the migration drops the log's index `mcp_actions_user_id_created_at_index`. When the migration
+  `mcp_holders` dropped `user_id`, MySQL kept the index as one on `created_at` alone, beside the one the log already
+  has, where PostgreSQL and SQLite dropped it.
+
+### Changed
+
+- Tested on PostgreSQL, MySQL 8.4 and SQLite: CI runs the tests on all three, and so does `scripts/rust-like-ci.sh`. The
+  upgrade's tests run on MySQL too, each on a database of its own, as MySQL commits the test's transaction with every
+  change of a table.
+
 ## 0.2.2 – 2026-12-05
 
 The TypeScript of what the pages show comes from the same types serde sends, for an application that types its pages

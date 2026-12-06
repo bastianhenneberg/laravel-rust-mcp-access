@@ -37,7 +37,8 @@ fn count_lookups() -> Arc<AtomicUsize> {
     let lookups = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&lookups);
     laravel::db::listen(move |query| {
-        if query.sql.starts_with("select") && query.sql.contains(r#"from "api_tokens""#) {
+        let sql = query.sql.replace('`', "\"");
+        if sql.starts_with("select") && sql.contains(r#"from "api_tokens""#) {
             counter.fetch_add(1, Ordering::SeqCst);
         }
     });

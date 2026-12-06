@@ -150,8 +150,9 @@ async fn a_holder_who_may_not_write_issues_only_tokens_that_read(_app: Applicati
 
 /// Notes that the client `name` used the token `id`, as the server does when it introduces itself.
 async fn used_by(id: i64, name: &str) -> laravel::Result<()> {
+    let now = laravel::now().timestamp();
     laravel::db::query!(
-        "INSERT INTO mcp_token_clients (token_id, name, created_at, updated_at) VALUES ({id}, {name}, now(), now())"
+        "INSERT INTO mcp_token_clients (token_id, name, created_at, updated_at) VALUES ({id}, {name}, {now}, {now})"
     )
     .update()
     .await?;

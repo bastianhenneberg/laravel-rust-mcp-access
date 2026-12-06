@@ -3,6 +3,7 @@
 mod common;
 
 use common::{Area, User};
+use laravel::db::Driver;
 use laravel::model::update;
 use laravel::testing::prelude::*;
 use laravel_rust_mcp_access::{Access, AreaState, McpSettings, menu};
@@ -124,6 +125,11 @@ async fn stored_areas() -> laravel::Result<Option<String>> {
 
 #[laravel::test(app = stored_in_the_database)]
 async fn the_switches_are_saved_together_or_not_at_all(_app: Application) -> laravel::Result<()> {
+    // A trigger makes the database refuse, and MySQL commits the test's transaction when one is created...
+    let driver = laravel::db::default_connection()?.driver();
+    if matches!(driver, Driver::MySql | Driver::MariaDb) {
+        return Ok(());
+    }
     McpSettings::current().await?.with_enabled(true).save().await?;
     let stored = async || -> laravel::Result<(Option<String>, Option<String>)> {
         let value = async |name: &str| {
@@ -138,20 +144,35 @@ async fn the_switches_are_saved_together_or_not_at_all(_app: Application) -> lar
     assert_eq!(before, (Some("true".to_owned()), Some("{}".to_owned())));
 
     // The database refuses the areas' states, as a full disk or a lost connection would...
-    laravel::db::query!(
-        "CREATE FUNCTION refuse_areas() RETURNS trigger AS $$
-        BEGIN
-            IF NEW.name = 'mcp-access_areas' THEN RAISE EXCEPTION 'refused'; END IF;
-            RETURN NEW;
-        END $$ LANGUAGE plpgsql"
-    )
-    .statement()
-    .await?;
-    laravel::db::query!(
-        "CREATE TRIGGER refuse_areas BEFORE INSERT OR UPDATE ON features FOR EACH ROW EXECUTE FUNCTION refuse_areas()"
-    )
-    .statement()
-    .await?;
+    if driver == Driver::Postgres {
+        laravel::db::query!(
+            "CREATE FUNCTION refuse_areas() RETURNS trigger AS $$
+            BEGIN
+                IF NEW.name = 'mcp-access_areas' THEN RAISE EXCEPTION 'refused'; END IF;
+                RETURN NEW;
+            END $$ LANGUAGE plpgsql"
+        )
+        .statement()
+        .await?;
+        laravel::db::query!(
+            "CREATE TRIGGER refuse_areas BEFORE INSERT OR UPDATE ON features FOR EACH ROW EXECUTE FUNCTION refuse_areas()"
+        )
+        .statement()
+        .await?;
+    } else {
+        laravel::db::query!(
+            "CREATE TRIGGER refuse_new_areas BEFORE INSERT ON features WHEN NEW.name = 'mcp-access_areas'
+            BEGIN SELECT RAISE(ABORT, 'refused'); END"
+        )
+        .statement()
+        .await?;
+        laravel::db::query!(
+            "CREATE TRIGGER refuse_changed_areas BEFORE UPDATE ON features WHEN NEW.name = 'mcp-access_areas'
+            BEGIN SELECT RAISE(ABORT, 'refused'); END"
+        )
+        .statement()
+        .await?;
+    }
 
     let saved = McpSettings::current()
         .await?

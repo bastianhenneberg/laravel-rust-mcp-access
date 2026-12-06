@@ -1,3 +1,4 @@
+use laravel::db::schema::Blueprint;
 use laravel::db::sqlx::AssertSqlSafe;
 use laravel::db::{AnyTransaction, Driver, col};
 
@@ -7,24 +8,54 @@ use laravel::db::{AnyTransaction, Driver, col};
 // from now, the longest an API token may. A token whose id an API token already has can't move, and is counted in the
 // log...
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
-    tx.schema()
-        .create("mcp_token_clients", |table| {
-            table.id();
-            table
-                .foreign_id("token_id")
-                .unique()
-                .references("api_tokens")
-                .cascade_on_delete();
-            table.string("name");
-            table.timestamps();
-        })
-        .await?;
+    if stopped_at_the_origin_check(tx).await? {
+        let driver = tx.driver();
+        tx.schema()
+            .alter("mcp_actions", |table| check_origin(table, driver))
+            .await?;
+    } else {
+        tx.schema()
+            .create("mcp_token_clients", |table| {
+                table.id();
+                table
+                    .foreign_id("token_id")
+                    .unique()
+                    .references("api_tokens")
+                    .cascade_on_delete();
+                table.string("name");
+                table.timestamps();
+            })
+            .await?;
 
-    let sql = Sql::of(tx.driver());
-    move_tokens(tx, &sql).await?;
-    split_origins(tx, &sql).await?;
+        let sql = Sql::of(tx.driver());
+        move_tokens(tx, &sql).await?;
+        split_origins(tx, &sql).await?;
+    }
+    drop_shrunk_index(tx).await?;
 
     tx.schema().drop("mcp_tokens").await
+}
+
+/// Whether an earlier run of this migration stopped at the log's check. MySQL and MariaDB commit every schema change
+/// at once, and MySQL refused the check this migration asked for up to 0.2.2: such a run left everything before the
+/// check done, and the tokens of before still there. PostgreSQL and SQLite undo a failed migration whole.
+async fn stopped_at_the_origin_check(tx: &mut AnyTransaction<'_>) -> laravel::Result<bool> {
+    Ok(matches!(tx.driver(), Driver::MySql | Driver::MariaDb)
+        && tx.schema().has_table("mcp_token_clients").await?
+        && !tx.schema().has_column("mcp_actions", "source").await?)
+}
+
+/// MySQL and MariaDB kept the log's index on `(user_id, created_at)` when the migration `mcp_holders` dropped
+/// `user_id`, as an index on `created_at` alone, beside the one the log already has.
+async fn drop_shrunk_index(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+    const SHRUNK: &str = "mcp_actions_user_id_created_at_index";
+    if matches!(tx.driver(), Driver::MySql | Driver::MariaDb) && tx.schema().has_index("mcp_actions", SHRUNK).await? {
+        tx.schema()
+            .alter("mcp_actions", |table| table.drop_index(SHRUNK))
+            .await?;
+    }
+
+    Ok(())
 }
 
 /// The tokens of before as API tokens. The SQL is put together only from this file's own constants.
@@ -135,6 +166,7 @@ async fn split_origins(tx: &mut AnyTransaction<'_>, sql: &Sql) -> laravel::Resul
     .statement()
     .await?;
 
+    let driver = tx.driver();
     tx.schema()
         .alter("mcp_actions", |table| {
             table.drop_column("source");
@@ -142,19 +174,36 @@ async fn split_origins(tx: &mut AnyTransaction<'_>, sql: &Sql) -> laravel::Resul
                 .foreign(["token_id"])
                 .references("api_tokens", ["id"])
                 .null_on_delete();
-            let nobody = col("by_type").is_null() & col("by_id").is_null() & col("by_name").is_null();
-            table.check(
-                "mcp_actions_origin_check",
-                (col("token_name").is_not_null() & nobody.clone())
-                    | (col("token_id").is_null()
-                        & col("token_name").is_null()
-                        & col("by_type").is_not_null()
-                        & col("by_id").is_not_null()
-                        & col("by_name").is_not_null())
-                    | (col("token_id").is_null() & col("token_name").is_null() & nobody),
-            );
+            check_origin(table, driver);
         })
         .await
+}
+
+/// Refuses an entry with both a token's columns and those of who made it in the browser, or with only part of either.
+/// MySQL refuses a check on a column whose foreign key sets it to null, so there, and on MariaDB, `token_id` is left
+/// out: the package writes it only together with `token_name`.
+fn check_origin(table: &mut Blueprint, driver: Driver) {
+    let nobody = col("by_type").is_null() & col("by_id").is_null() & col("by_name").is_null();
+    let origin = match driver {
+        Driver::MySql | Driver::MariaDb => {
+            (col("token_name").is_not_null() & nobody.clone())
+                | (col("token_name").is_null()
+                    & col("by_type").is_not_null()
+                    & col("by_id").is_not_null()
+                    & col("by_name").is_not_null())
+                | (col("token_name").is_null() & nobody)
+        }
+        Driver::Postgres | Driver::Sqlite => {
+            (col("token_name").is_not_null() & nobody.clone())
+                | (col("token_id").is_null()
+                    & col("token_name").is_null()
+                    & col("by_type").is_not_null()
+                    & col("by_id").is_not_null()
+                    & col("by_name").is_not_null())
+                | (col("token_id").is_null() & col("token_name").is_null() & nobody)
+        }
+    };
+    table.check("mcp_actions_origin_check", origin);
 }
 
 /// Whether the MCP token `m` moved: an API token has its id and the hash of its secret.

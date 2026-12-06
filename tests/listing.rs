@@ -43,10 +43,11 @@ async fn tokens(ada: &User, count: usize) -> laravel::Result<Vec<ApiToken>> {
     while ada.tokens().await?.len() < count {
         ada.token(&[Area::Notes], Access::Read).await?;
     }
+    let now = laravel::now().timestamp();
     laravel::db::query!(
         "INSERT INTO mcp_token_clients (token_id, name, created_at, updated_at)
-            SELECT id, 'claude-code 2.1.0', now(), now() FROM api_tokens
-            ON CONFLICT (token_id) DO NOTHING"
+            SELECT id, 'claude-code 2.1.0', {now}, {now} FROM api_tokens a
+            WHERE NOT EXISTS (SELECT 1 FROM mcp_token_clients c WHERE c.token_id = a.id)"
     )
     .update()
     .await?;

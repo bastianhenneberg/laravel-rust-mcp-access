@@ -415,6 +415,15 @@ pub fn configure_tokens(
     answer: fn(McpAccessServiceProvider<User>) -> McpAccessServiceProvider<User>,
     tokens: ApiTokensServiceProvider,
 ) -> ApplicationBuilder {
+    configure_without_database(answer, tokens).refresh_database()
+}
+
+/// The test application of [`configure_tokens`] on the database `DATABASE_URL` names as it is, without a test's own
+/// copy and transaction.
+pub fn configure_without_database(
+    answer: fn(McpAccessServiceProvider<User>) -> McpAccessServiceProvider<User>,
+    tokens: ApiTokensServiceProvider,
+) -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_migrations(migrations())
@@ -459,7 +468,6 @@ pub fn configure_tokens(
             ("MAIL_MAILER", "log"),
             ("SESSION_DRIVER", "memory"),
         ])
-        .refresh_database()
 }
 
 pub fn create() -> Application {

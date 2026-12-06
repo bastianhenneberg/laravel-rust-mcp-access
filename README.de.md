@@ -26,7 +26,7 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 - `laravel-rust` 0.2 mit einem Datenbanktreiber und die Tabelle `features` (`laravel::feature::table!()`), in der die Schalter liegen
 - `laravel-rust-api-tokens` 0.2, eingerichtet wie in seiner README, für denselben Inhaber-Typ
 - `schemars` 1, um das Schema der Argumente deiner Werkzeuge abzuleiten
-- Eine Tabelle `users`, oder was sonst deine Tokens hält. Die Tests laufen auf PostgreSQL.
+- Eine Tabelle `users`, oder was sonst deine Tokens hält. Getestet sind PostgreSQL, MySQL und SQLite, MySQL als 8.4; MariaDB nimmt das SQL von MySQL, ohne eigene Tests.
 
 | Feature | Standard | Was es tut |
 | --- | --- | --- |
@@ -415,7 +415,7 @@ Was die Migration mit jedem Token macht:
 ## Grenzen
 
 - **Schalter, die vor ihrem ersten Lesen kaputtgehen.** Dass überhaupt Zustände der Bereiche gespeichert wurden, merkt sich das erste Lesen über `McpSettings` (die Einstellungsseite, das Ausstellen eines Tokens, jede MCP-Anfrage). Zustände, die ohne ein solches Lesen gespeichert wurden, nur von `feature::all()` oder von 0.1.1 und früher, und vor einem kaputtgehen oder gelöscht werden, gelten als nie gespeichert und öffnen jeden Bereich; ebenso Zustände, die gelöscht werden, während das Merkzeichen selbst kein JSON mehr ist. Das zu schließen bräuchte einen Feature-Speicher des Frameworks, der einen Wert und sein Merkzeichen zusammen schreibt, und den bietet er nicht öffentlich an.
-- **Der Umstieg von 0.1 ist für PostgreSQL gemacht.** Auf PostgreSQL läuft er in einer Transaktion und rückt die Sequenz hinter jede ID, die ein MCP-Token je hatte. MySQL committet jede Änderung einer Tabelle sofort, ein Umstieg, der mittendrin scheitert, bleibt also halb und muss von Hand zu Ende gebracht werden; und auf MySQL und SQLite kann ein neues Token die ID eines Tokens bekommen, das in 0.1 zuletzt widerrufen wurde. Diese ID öffnet nichts, denn das alte Geheimnis passt nicht zum neuen Token, und das Protokoll hatte sie schon losgelassen.
+- **Der Umstieg von 0.1 macht sich nur auf PostgreSQL und SQLite selbst rückgängig.** Dort läuft er in einer Transaktion, und auf PostgreSQL rückt er die Sequenz hinter jede ID, die ein MCP-Token je hatte. MySQL committet jede Änderung einer Tabelle sofort, ein Umstieg, der mittendrin scheitert, bleibt also halb: einer, der an der Prüfung des Protokolls stehen blieb wie bis 0.2.2, wird fertig, wenn `laravel migrate` noch einmal läuft, jeder andere muss von Hand zu Ende gebracht werden. Auf MySQL und SQLite kann ein neues Token die ID eines Tokens bekommen, das in 0.1 zuletzt widerrufen wurde. Diese ID öffnet nichts, denn das alte Geheimnis passt nicht zum neuen Token, und das Protokoll hatte sie schon losgelassen.
 - **Die Grenzen der Tokens sind die der API-Tokens.** Drossel, gleichzeitige Abfragen und die Token-Grenze gelten, wie `laravel-rust-api-tokens` sie beschreibt, mit dessen eigenen Grenzen.
 - **Keine Sitzungen, keine Benachrichtigungen.** Der Endpunkt beantwortet jede Anfrage für sich; ungefragt schickt er nichts.
 - **Clients ab Mitte 2025.** Die Protokollversion 2025-03-26 bietet er nicht an: Ein Client, der nur diese spricht, etwa einer auf dem TypeScript-SDK vor 1.13, bekommt von `initialize` 2025-11-25 zurück und hört dort mit seiner eigenen Meldung auf. Eine Anfrage nach `initialize` ohne `MCP-Protocol-Version` bekommt `400` mit `-32020`.
@@ -424,11 +424,11 @@ Was die Migration mit jedem Token macht:
 
 ```sh
 cargo clippy --all-targets --all-features --locked -- -D warnings
-cargo test --all-features --locked             # braucht PostgreSQL unter DATABASE_URL
+cargo test --all-features --locked             # gegen die Datenbank unter DATABASE_URL: postgres://, mysql:// oder sqlite://
 cargo test --no-default-features --locked      # ohne die Seiten
 MCP_ACCESS_BLESS=1 cargo test --all-features --test typescript   # die TypeScript-Fixture nach einer gewollten Änderung neu schreiben
 cargo deny check
-scripts/rust-like-ci.sh                        # die Rust-Jobs der CI mit deren Rust-Versionen, in Docker, mit eigenem PostgreSQL
+scripts/rust-like-ci.sh                        # die Rust-Jobs der CI mit deren Rust-Versionen, in Docker, mit eigenem PostgreSQL, MySQL und SQLite
 npm ci && npm run types:check && npm run check && npm test   # die Seiten, gegen Platzhalter für shadcn/ui
 ```
 

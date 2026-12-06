@@ -70,7 +70,7 @@ ui = ["laravel-rust/inertia"]
 typescript = ["dep:ts-rs"]
 
 [dev-dependencies]
-laravel-rust = { version = "0.2.0", default-features = false, features = ["database", "database-postgres"] }
+laravel-rust = { version = "0.2.0", default-features = false, features = ["database", "database-postgres", "database-mysql", "database-sqlite"] }
 schemars = "1.2"
 # The upgrade's test stores tokens as 0.1 did, as SHA-256 of their secret (RustCrypto, MIT/Apache-2.0).
 sha2 = "0.11"

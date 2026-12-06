@@ -10,12 +10,18 @@ mod create_mcp_tokens;
 mod mcp_holders;
 #[path = "../database/migrations/2026_12_05_100000_mcp_tokens_become_api_tokens.rs"]
 mod upgrade;
+/// The migration as 0.2.2 shipped it, which MySQL refused at the log's check.
+#[path = "fixtures/mcp_tokens_become_api_tokens_0_2_2.rs"]
+mod upgrade_0_2_2;
 
 use std::fmt;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use common::{Area, Overseers, User};
-use laravel::db::{self, Json};
+use laravel::config::database::{ConnectionConfig, Source};
+use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::{self, DatabaseManager, Driver, Json, values};
 use laravel::model::{create, update};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -25,13 +31,84 @@ use laravel_rust_mcp_access::{Access, McpAction, Origin, Outcome, access_of, rea
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-/// The application after the upgrade, which still takes the tokens 0.1 issued.
+/// The application after the upgrade, which still takes the tokens 0.1 issued. MySQL and MariaDB commit every change
+/// of a table at once, the test's transaction with it, so there it runs on a database of the test's own, which
+/// [`migrated`] builds.
 fn upgraded() -> Application {
-    common::configure_tokens(
+    let application = common::configure_without_database(
         |provider| provider.administered_by(Overseers),
         common::api_tokens().accept_tokens_without_checksum(),
-    )
+    );
+    match own_database() {
+        Some(url) => application.with_env("DATABASE_URL", url),
+        None => application.refresh_database(),
+    }
     .create()
+}
+
+/// On MySQL and MariaDB, the URL of a new database on the server `DATABASE_URL` names.
+fn own_database() -> Option<String> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let url = std::env::var("DATABASE_URL").ok()?;
+    if !(url.starts_with("mysql:") || url.starts_with("mariadb:")) {
+        return None;
+    }
+    let (server, _) = url.rsplit_once('/')?;
+    let name = format!(
+        "mcp_access_upgrade_{}_{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+
+    Some(format!("{server}/{name}"))
+}
+
+/// Creates the test's own database and runs every migration on it, where it has one.
+async fn migrated(app: &Application) -> laravel::Result<()> {
+    let connection = db::default_connection()?;
+    if undoes_table_changes(connection.driver()) {
+        return Ok(());
+    }
+    let Source::Url(url) = &connection.configuration().source else {
+        return Err(laravel::Error::msg("The test's own database is named in a URL."));
+    };
+    let (server, name) = url
+        .rsplit_once('/')
+        .ok_or_else(|| laravel::Error::msg("The URL names no database."))?;
+    let server = app
+        .resolve::<DatabaseManager>()
+        .await
+        .connect(ConnectionConfig::new(server))?;
+    server
+        .query(AssertSqlSafe(format!("CREATE DATABASE `{name}`")))
+        .statement()
+        .await?;
+    app.command("migrate --force").await.assert_successful();
+
+    Ok(())
+}
+
+/// Drops the test's own database, where it has one.
+async fn without_own_database() -> laravel::Result<()> {
+    let connection = db::default_connection()?;
+    if undoes_table_changes(connection.driver()) {
+        return Ok(());
+    }
+    let name = db::query!("SELECT DATABASE()")
+        .scalar::<String>()
+        .await?
+        .ok_or_else(|| laravel::Error::msg("The connection uses no database."))?;
+    connection
+        .query(AssertSqlSafe(format!("DROP DATABASE `{name}`")))
+        .statement()
+        .await?;
+
+    Ok(())
+}
+
+/// Whether a rolled back transaction undoes the changes of tables made in it: not on MySQL and MariaDB.
+fn undoes_table_changes(driver: Driver) -> bool {
+    matches!(driver, Driver::Postgres | Driver::Sqlite)
 }
 
 /// Back to the tables of 0.1, empty.
@@ -65,17 +142,25 @@ async fn old_token(
     let hash = Sha256::digest(secret.as_bytes())
         .iter()
         .fold(String::new(), |hex, byte| hex + &format!("{byte:02x}"));
-    let (holder_id, now) = (holder.id, laravel::now().timestamp());
-    let id = db::query!(
-        "INSERT INTO mcp_tokens (id, holder_type, holder_id, name, secret_hash, read_only, areas, expires_at,
-            last_used_at, last_client, created_at, updated_at)
-        VALUES (DEFAULT, 'user', {holder_id}, {name},
-            {hash}, {read_only}, {areas}, {expires_at}, {now}, {last_client}, {now}, {now})
-        RETURNING id"
-    )
-    .insert_returning_id()
-    .await?
-    .ok_or_else(|| laravel::Error::msg("The token got no id."))?;
+    let now = laravel::now().timestamp();
+    let id = db::table("mcp_tokens")
+        .insert_get_id(
+            values! {
+                holder_type: "user",
+                holder_id: holder.id,
+                name: name,
+                secret_hash: hash,
+                read_only: read_only,
+                areas: Json(areas),
+                expires_at: expires_at,
+                last_used_at: now,
+                last_client: last_client,
+                created_at: now,
+                updated_at: now,
+            },
+            "id",
+        )
+        .await?;
 
     Ok(OldToken {
         id,
@@ -93,21 +178,23 @@ async fn revoked(token: &OldToken) -> laravel::Result<()> {
 }
 
 async fn old_entry(holder: &User, token: Option<&OldToken>, source: &str, arguments: Value) -> laravel::Result<i64> {
-    let (holder_id, name) = (holder.id, holder.name.clone());
-    let token_id = token.map(|token| token.id);
-    let token_name = token.map_or_else(|| "Laptop".to_owned(), |token| token.name.clone());
-    let now = laravel::now().timestamp();
-    let id = db::query!(
-        "INSERT INTO mcp_actions (holder_type, holder_id, holder_name, token_id, token_name, tool, arguments, outcome,
-            source, created_at)
-        VALUES ('user', {holder_id}, {name}, {token_id}, {token_name}, 'notes_add', {arguments}, 'done', {source},
-            {now})
-        RETURNING id"
-    )
-    .insert_returning_id()
-    .await?;
-
-    id.ok_or_else(|| laravel::Error::msg("The entry got no id."))
+    db::table("mcp_actions")
+        .insert_get_id(
+            values! {
+                holder_type: "user",
+                holder_id: holder.id,
+                holder_name: holder.name.clone(),
+                token_id: token.map(|token| token.id),
+                token_name: token.map_or_else(|| "Laptop".to_owned(), |token| token.name.clone()),
+                tool: "notes_add",
+                arguments: Json(arguments),
+                outcome: "done",
+                source: source,
+                created_at: laravel::now().timestamp(),
+            },
+            "id",
+        )
+        .await
 }
 
 /// The warnings logged while it is the default subscriber.
@@ -208,6 +295,7 @@ fn tool_names(response: &TestResponse) -> Vec<String> {
 
 #[laravel::test(app = upgraded)]
 async fn tokens_of_0_1_keep_working_as_api_tokens_with_the_same_reach(app: Application) -> laravel::Result<()> {
+    migrated(&app).await?;
     let ada = User::named("Ada").await?;
     let olga = User::named("Olga").await?;
     // An API token the application issued before it upgraded, under an id an MCP token has, too...
@@ -232,7 +320,9 @@ async fn tokens_of_0_1_keep_working_as_api_tokens_with_the_same_reach(app: Appli
     revoked(&gone).await?;
 
     // A run that rolls back changes nothing, so it warns of nothing...
-    assert_eq!(upgrade_rolled_back().await, Vec::<String>::new());
+    if undoes_table_changes(db::default_connection()?.driver()) {
+        assert_eq!(upgrade_rolled_back().await, Vec::<String>::new());
+    }
     let warnings = upgrade().await?;
 
     // Each warning counts what changed for the holders, once it has...
@@ -290,16 +380,21 @@ async fn tokens_of_0_1_keep_working_as_api_tokens_with_the_same_reach(app: Appli
         .collect();
     assert_eq!(clients, [&json!("claude-code 2.1.0")]);
 
-    // The old table is gone, and the next API token gets an id beyond every old one, the revoked one too.
+    // The old table is gone, and on PostgreSQL the next API token gets an id beyond every old one, the revoked one too.
     let dropped = db::table("mcp_tokens").count().await.unwrap_err();
     assert!(format!("{dropped:?}").contains("mcp_tokens"), "{dropped:?}");
-    assert!(new.token.id > gone.id, "{} after {}", new.token.id, gone.id);
+    if db::default_connection()?.driver() == Driver::Postgres {
+        assert!(new.token.id > gone.id, "{} after {}", new.token.id, gone.id);
+    }
+
+    without_own_database().await?;
 
     Ok(())
 }
 
 #[laravel::test(app = upgraded)]
-async fn the_log_of_0_1_keeps_where_each_entry_came_from(_app: Application) -> laravel::Result<()> {
+async fn the_log_of_0_1_keeps_where_each_entry_came_from(app: Application) -> laravel::Result<()> {
+    migrated(&app).await?;
     let ada = User::named("Ada").await?;
     let olga = User::named("Olga").await?;
     let earlier = ada.create_token("Deploy").abilities([common::NOTES]).await?;
@@ -358,11 +453,14 @@ async fn the_log_of_0_1_keeps_where_each_entry_came_from(_app: Application) -> l
     assert_eq!(origin(unrecorded).await?, Origin::Unrecorded);
     assert_eq!(McpAction::find_or_fail(unrecorded).await?.arguments.0, json!(["New"]));
 
+    without_own_database().await?;
+
     Ok(())
 }
 
 #[laravel::test(app = upgraded)]
 async fn a_token_of_0_1_does_exactly_what_it_did(app: Application) -> laravel::Result<()> {
+    migrated(&app).await?;
     let ada = User::named("Ada").await?;
     let mut root = User::named("Root").await?;
     update!(root { is_admin: true }).await?;
@@ -398,6 +496,81 @@ async fn a_token_of_0_1_does_exactly_what_it_did(app: Application) -> laravel::R
             assert_eq!(refused, !reached.contains(&tool), "{} calling {tool}", token.name);
         }
     }
+
+    without_own_database().await?;
+
+    Ok(())
+}
+
+/// MySQL refused the log's check that the migration asked for up to 0.2.2, after committing every other change of
+/// its tables: run again, the migration adds the check and finishes.
+#[laravel::test(app = upgraded)]
+async fn an_upgrade_that_stopped_at_the_check_of_0_2_2_finishes(app: Application) -> laravel::Result<()> {
+    migrated(&app).await?;
+    let ada = User::named("Ada").await?;
+    as_in_0_1().await?;
+    let forever = old_token(&ada, "Forever", json!(["notes"]), false, None, None).await?;
+    let called = old_entry(&ada, Some(&forever), "mcp", json!({ "body": "Milk" })).await?;
+    let by_ada = old_entry(
+        &ada,
+        None,
+        "web",
+        json!({ "by": { "kind": "user", "id": ada.id, "name": "Ada" } }),
+    )
+    .await?;
+
+    let connection = db::default_connection()?;
+    let stopped = db::transaction(async |tx| upgrade_0_2_2::migrate(tx).await).await;
+    if undoes_table_changes(connection.driver()) {
+        // Elsewhere 0.2.2 upgraded at once, and there is nothing left to finish.
+        assert!(stopped.is_ok(), "{stopped:?}");
+        return Ok(());
+    }
+    let stopped = stopped.unwrap_err();
+    assert!(
+        format!("{stopped:?}").contains("mcp_actions_origin_check"),
+        "{stopped:?}"
+    );
+    upgrade().await?;
+
+    assert_eq!(
+        tool_names(&ping(&app, &forever.plain).await),
+        ["notes_list", "notes_add"]
+    );
+    let origin = async |id: i64| McpAction::find_or_fail(id).await.map(|action| action.origin());
+    assert_eq!(
+        origin(called).await?,
+        Origin::Token {
+            id: Some(forever.id),
+            name: "Forever".to_owned()
+        }
+    );
+    assert!(matches!(origin(by_ada).await?, Origin::Browser { by, .. } if by.id == ada.id));
+    let both = create!(McpAction {
+        holder_type: "user".to_owned(),
+        holder_id: ada.id,
+        holder_name: "Ada".to_owned(),
+        token_name: Some("Laptop".to_owned()),
+        by_type: Some("user".to_owned()),
+        by_id: Some(ada.id),
+        by_name: Some("Ada".to_owned()),
+        tool: "notes_add".to_owned(),
+        arguments: Json(json!({})),
+        outcome: Outcome::Done,
+        created_at: laravel::now().timestamp(),
+    })
+    .await
+    .unwrap_err();
+    assert!(format!("{both:?}").contains("mcp_actions_origin_check"), "{both:?}");
+    assert!(!connection.schema().has_table("mcp_tokens").await?);
+    assert!(
+        !connection
+            .schema()
+            .has_index("mcp_actions", "mcp_actions_user_id_created_at_index")
+            .await?
+    );
+
+    without_own_database().await?;
 
     Ok(())
 }
