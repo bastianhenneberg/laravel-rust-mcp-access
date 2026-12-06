@@ -85,6 +85,9 @@ jobs:
                       image: mysql:8.4
                       ping: mysqladmin ping -h 127.0.0.1 -proot
                       url: sqlite:///tmp/mcp-access.sqlite?mode=rwc
+                      # laravel-rust 0.2.0 hands a SQLite copy to the next test while the last one's connection to
+                      # it may still hold a lock: in parallel, a test now and then fails to boot.
+                      test_args: --test-threads=1
         services:
             mysql:
                 image: ${{ matrix.image }}
@@ -104,7 +107,7 @@ jobs:
                   toolchain: ${{ env.RUST_VERSION }}
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
             - name: Test
-              run: cargo test --all-features --locked
+              run: cargo test --all-features --locked -- ${{ matrix.test_args }}
 
     # The crate without its `ui` feature: the core alone, as an application without Inertia gets it.
     core:
