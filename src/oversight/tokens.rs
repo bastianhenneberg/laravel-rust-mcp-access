@@ -14,7 +14,7 @@ use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::listing::{Direction, Pages};
-use laravel_rust_api_tokens::ApiToken;
+use laravel_rust_api_tokens::{ApiToken, revoke_tokens_held_by};
 
 use super::{Administration, Asking, Described, Holder, Revoked, Visible};
 use crate::area::Areas;
@@ -352,10 +352,7 @@ pub async fn revoke_all(Params((kind, id)): Params<(String, i64)>, request: Requ
     let administration = laravel::resolve::<Administration>().await?;
     let holder = revocable(&administration, &request, Holder::new(kind, id)).await?;
 
-    let count = ApiToken::query()
-        .filter(ApiToken::holder_type.eq(holder.kind.clone()) & ApiToken::holder_id.eq(holder.id))
-        .delete()
-        .await?;
+    let count = revoke_tokens_held_by(&holder.kind, holder.id).await?;
     administration.0.revoked(&request, &holder, Revoked::All(count)).await?;
 
     #[cfg(feature = "ui")]

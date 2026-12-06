@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-mcp-access"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2024"
 rust-version = "1.99"
 description = "MCP for Laravel for Rust applications, over API tokens that act with their holder's own rights."
@@ -36,7 +36,7 @@ ignored-paths = ["tests/migrations/*.rs"]
 laravel-rust = { version = "0.2.0", default-features = false, features = ["database"] }
 # The tokens MCP clients sign in with (MIT, the same author): issuing, the stored hash, the checks of a request's
 # token and their limits all live there, so MCP keeps no token logic of its own.
-laravel-rust-api-tokens = { version = "0.2.0", default-features = false }
+laravel-rust-api-tokens = { version = "0.2.3", default-features = false }
 # The official Rust SDK of the Model Context Protocol (Apache-2.0), for its message types only: the server is the
 # framework's route, so none of rmcp's transports or runtime come along.
 rmcp = { version = "3.12", default-features = false }

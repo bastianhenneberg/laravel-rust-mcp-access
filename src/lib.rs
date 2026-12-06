@@ -16,6 +16,7 @@ pub mod administration;
 mod area;
 mod audit;
 mod commands;
+pub mod events;
 mod menu;
 mod notice;
 pub mod oversight;

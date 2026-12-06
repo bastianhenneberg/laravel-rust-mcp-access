@@ -297,6 +297,16 @@ A holder appears in URLs and filters as `<kind>:<id>`, such as `user:5`; anythin
 
 `issue(&user, NewToken { name, access, areas, expires_in_days })` issues an API token for MCP clients and returns it once in plain text. Prove first that whoever asks is the user, such as with their password. `access` is `Access::Read` or `Access::ReadWrite`, `areas` the areas it reaches, and without `expires_in_days` it works as long as the API tokens give a token. Its errors are `AREAS_REQUIRED` and `AREA_CLOSED` under `areas` (an area the holder may not reach or grant, or switched off), `WRITE_CLOSED` under `access`, and the API tokens' own, such as for the name or too many tokens. `MESSAGES` lists the package's errors with a name, such as `mcp_access_area_closed`; translate them by these names, since the English text may change in a patch release. `offered_to(&user)` lists the areas a user may give a new token, `reaches(&user, &token, area)` whether a user's `ApiToken` reaches an area, `access_of` and `is_connected` tell about a token, and `ListedToken` is a token as a page shows it, with the URL that revokes it. Its `every_area` says that it was given every ability (`*`), so it reaches every area its holder may, also one added later. `ListedToken::all::<Area>(user.tokens().await?, |token| route!(destroy, token))` lists a holder's tokens and reads the clients that last used them in one query, however many there are; `last_clients_of(&tokens)` gives those clients' names by token id for a list of your own, such as a tool's. `McpRequest` keeps the token's secret and its request's headers out of its debug output.
 
+## Events
+
+Switching MCP on or off, or an area's state, dispatches `laravel_rust_mcp_access::events::McpSettingsChanged` with the
+switches before and after, inside the transaction that stores them, and only when something changed: from the settings
+page, `McpSettings::save` and the `mcp-access:enable` and `mcp-access:disable` commands alike. Listen with
+`#[listener(at_dispatch)]` to act in the same transaction, such as to write an audit log entry; compare the two with
+`is_enabled()` and `state(area)` for each of your areas. The event doesn't say who switched: the listener runs in the
+request or command that did, and reads that from there. Tokens are API tokens: laravel-rust-api-tokens tells when they
+are issued and revoked.
+
 ## The routes
 
 | Method | Path | With `ui` | As JSON |

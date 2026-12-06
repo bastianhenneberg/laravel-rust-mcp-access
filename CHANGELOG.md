@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.2.4 – unreleased
+
+What is switched for MCP is told as an event, for an audit log or anything else that needs to know.
+
+### Added
+
+- `events::McpSettingsChanged` with the switches before and after, dispatched inside the transaction that stores them
+  and only when something changed: from the settings page, `McpSettings::save` and the commands `mcp-access:enable` and
+  `mcp-access:disable`. A listener with `#[listener(at_dispatch)]` acts in that transaction: an error it returns undoes
+  the change.
+
+### Changed
+
+- `McpSettings::save` and the two commands read the switches before they store them, to tell whether anything changed;
+  the commands now switch in a transaction.
+
+### Semver
+
+A patch release: the module and its event are new, the event `#[non_exhaustive]`; no signature changed.
+
 ## 0.2.3 – 2026-12-06
 
 The upgrade from 0.1 runs on MySQL and MariaDB, and finishes where 0.2.2 left it halfway.

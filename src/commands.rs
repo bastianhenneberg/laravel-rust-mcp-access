@@ -2,9 +2,10 @@
 //! issued, listed and revoked with the `api-tokens:` commands.
 
 use laravel::console::{Console, command};
-use laravel::feature;
+use laravel::{db, feature};
 
-use crate::{McpAction, Origin, endpoint};
+use crate::events::McpSettingsChanged;
+use crate::{McpAction, McpSettings, Origin, endpoint};
 
 /// Show the latest entries of the MCP log.
 #[command("mcp-access:log")]
@@ -62,9 +63,16 @@ pub async fn disable(console: &mut Console) -> laravel::Result<()> {
 }
 
 async fn switch(enabled: bool) -> laravel::Result<()> {
-    if enabled {
-        feature::activate(endpoint).await
-    } else {
-        feature::deactivate(endpoint).await
-    }
+    db::transaction(async |_| {
+        let before = McpSettings::current().await?;
+        if enabled {
+            feature::activate(endpoint).await?;
+        } else {
+            feature::deactivate(endpoint).await?;
+        }
+
+        let after = before.clone().with_enabled(enabled);
+        McpSettingsChanged::dispatch_if_changed(before, after).await
+    })
+    .await
 }

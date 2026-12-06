@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::area::{Areas, McpArea};
+use crate::events::McpSettingsChanged;
 use crate::switch::endpoint;
 
 /// How far tokens reach into an [area](McpArea), as the installation's administrator switched it.
@@ -114,23 +115,36 @@ impl McpSettings {
         Self { enabled, areas }
     }
 
-    /// Stores the switches for every later request, all or none.
+    /// Stores the switches for every later request, all or none, and dispatches
+    /// [`McpSettingsChanged`](crate::events::McpSettingsChanged) when they differ from what was stored.
     ///
     /// # Errors
     ///
-    /// When the feature store can't be written.
+    /// When the feature store can't be read or written, or a listener of the event fails.
     pub async fn save(self) -> laravel::Result<()> {
-        let areas = serde_json::to_value(self.areas)?;
+        let areas = serde_json::to_value(&self.areas)?;
         db::transaction(async |_| {
+            let before = Self::current().await?;
             if self.enabled {
                 feature::activate(endpoint).await?;
             } else {
                 feature::deactivate(endpoint).await?;
             }
+            feature::activate_with(area_states, areas.clone()).await?;
 
-            feature::activate_with(area_states, areas.clone()).await
+            McpSettingsChanged::dispatch_if_changed(before, self.clone()).await
         })
         .await
+    }
+
+    /// Whether `other` switches MCP and every area as these do, whether an area that is on is stored as on or not at all.
+    pub(crate) fn switches_like(&self, other: &Self) -> bool {
+        self.enabled == other.enabled
+            && self
+                .areas
+                .keys()
+                .chain(other.areas.keys())
+                .all(|name| self.state_of(name) == other.state_of(name))
     }
 
     /// The state of the area stored as `name`.
