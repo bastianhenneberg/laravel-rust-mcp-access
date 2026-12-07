@@ -1,7 +1,10 @@
 //! MCP for Laravel for Rust applications, where every client signs in with an API token that acts as its holder.
 //!
 //! Early release: the API may still change before 1.0. Versions follow semver, so a change that breaks your code
-//! comes with a new minor version (0.x) and a note in CHANGELOG.md.
+//! comes with a new minor version (0.x) and a note in CHANGELOG.md. It is already in use in a real application.
+//! Report vulnerabilities privately as described in [SECURITY.md].
+//!
+//! [SECURITY.md]: https://github.com/bastianhenneberg/laravel-rust-mcp-access/blob/main/SECURITY.md
 //!
 //! A token never does more than its holder: it reaches only the [areas](McpArea) its owner chose and still may reach
 //! and grant, and among those only what the holder may do there themselves, which the application decides through
