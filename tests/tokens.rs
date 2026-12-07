@@ -290,3 +290,23 @@ async fn tokens_are_listed_with_what_they_reach_and_how_far(_app: Application) -
 
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn an_area_is_given_only_to_who_may_reach_it(_app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let mut root = User::named("Root").await?;
+    update!(root { is_admin: true }).await?;
+
+    let given = async |user: &User| -> laravel::Result<Vec<bool>> {
+        let mut given = Vec::new();
+        for ability in [NOTES, ADMIN, WRITE] {
+            given.push(laravel_rust_mcp_access::may_grant(user, &ability).await?);
+        }
+        Ok(given)
+    };
+
+    assert_eq!(given(&ada).await?, [true, false, true]);
+    assert_eq!(given(&root).await?, [true, true, true]);
+
+    Ok(())
+}

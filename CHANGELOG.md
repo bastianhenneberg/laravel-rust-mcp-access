@@ -24,6 +24,9 @@ next to the tokens people issue themselves.
   metadata at `/.well-known/oauth-protected-resource/mcp` (RFC 9728) with the server, its scopes and the header it
   takes, and tells a request without a working token where to get one in `WWW-Authenticate` (RFC 9728 §5.1).
 - `resource()`: the endpoint as a resource (RFC 8707), the URL a client names when it asks for a token.
+- `may_grant(holder, ability)`: answers `HasApiTokens::may_grant` for the areas by `McpHolder::may_reach`, so whatever
+  offers abilities, such as an authorization server's consent page, offers only the areas the holder reaches. Before,
+  every application had to write that `match` itself, and one that didn't saw areas offered its people can't use.
 
 ### Changed
 

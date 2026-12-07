@@ -108,9 +108,13 @@ use laravel_rust_mcp_access::{McpHolder, WRITE};
 
 impl HasApiTokens for User {
     // find_token_holder, token_holder_id... wie für jedes API-Token, und ob der Benutzer einem Token eine Fähigkeit geben
-    // darf, etwa das Ändern:
-    fn may_grant(&self, ability: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
-        std::future::ready(Ok(ability.name() != WRITE.name() || !self.is_guest))
+    // darf: das Ändern, wenn er kein Gast ist, einen Bereich, wenn er ihn erreicht.
+    async fn may_grant(&self, ability: &Ability) -> laravel::Result<bool> {
+        if ability.name() == WRITE.name() {
+            return Ok(!self.is_guest);
+        }
+
+        laravel_rust_mcp_access::may_grant(self, ability).await
     }
 }
 
@@ -136,7 +140,7 @@ impl McpHolder for User {
 }
 ```
 
-Ein Token erreicht einen Bereich, solange es dessen Fähigkeit hat und sein Inhaber den Bereich noch erreichen und die Fähigkeit noch vergeben darf, beides gefragt bei jeder Anfrage: Nimmst du ein Recht weg, nimmst du es auch den Tokens des Benutzers, sofort. `may_reach` hat keine Vorgabe: `may_grant` vergibt alles, solange du nichts anderes sagst, und eine Anwendung, die es vergäße, öffnete jeden Bereich für jeden. Ebenso `mcp:write`: Ein Inhaber, dessen `may_grant` es ablehnt, stellt nur lesende Tokens aus, und seine Tokens hören auf zu schreiben.
+Ein Token erreicht einen Bereich, solange es dessen Fähigkeit hat und sein Inhaber den Bereich noch erreichen und die Fähigkeit noch vergeben darf, beides gefragt bei jeder Anfrage: Nimmst du ein Recht weg, nimmst du es auch den Tokens des Benutzers, sofort. `may_reach` hat keine Vorgabe: `may_grant` vergibt alles, solange du nichts anderes sagst, und eine Anwendung, die es vergäße, öffnete jeden Bereich für jeden. Ebenso `mcp:write`: Ein Inhaber, dessen `may_grant` es ablehnt, stellt nur lesende Tokens aus, und seine Tokens hören auf zu schreiben. `laravel_rust_mcp_access::may_grant` beantwortet die Bereiche mit `may_reach`, so bietet alles, was Fähigkeiten aus `grantable` anbietet, etwa die Zustimmungsseite eines Autorisierungsservers, nur die Bereiche an, die der Inhaber erreicht.
 
 Jedes API-Token der Anwendung zählt, wofür es auch ausgestellt wurde: Eines mit der Fähigkeit eines Bereichs oder mit `*` erreicht den Bereich, soweit sein Inhaber darf, und eines ohne erreicht nichts. Eine Fähigkeit erkennt man allein an ihrem Namen; vergibt die Anwendung später eine eigene Fähigkeit unter dem Namen eines gestrichenen Bereichs, lebt sie in den Tokens wieder auf, die ihn noch tragen.
 

@@ -39,7 +39,7 @@ use laravel::http::middleware::LimitBody;
 use laravel::prelude::*;
 
 pub use administration::SwitchedSettings;
-pub use area::{Access, McpArea, McpHolder, OfferedArea, WRITE, abilities, offered_to};
+pub use area::{Access, McpArea, McpHolder, OfferedArea, WRITE, abilities, may_grant, offered_to};
 pub use audit::{McpAction, Origin, Outcome, SecretFields, prune, record_from_browser};
 pub use menu::{MenuItem, menu};
 pub use notice::Notice;

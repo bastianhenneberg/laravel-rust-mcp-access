@@ -107,10 +107,14 @@ use laravel_rust_api_tokens::{Ability, HasApiTokens};
 use laravel_rust_mcp_access::{McpHolder, WRITE};
 
 impl HasApiTokens for User {
-    // find_token_holder, token_holder_id... as for any API token, and whether the user may give a token an ability,
-    // such as changing things:
-    fn may_grant(&self, ability: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
-        std::future::ready(Ok(ability.name() != WRITE.name() || !self.is_guest))
+    // find_token_holder, token_holder_id... as for any API token, and whether the user may give a token an ability:
+    // changing things unless a guest, an area where they reach it.
+    async fn may_grant(&self, ability: &Ability) -> laravel::Result<bool> {
+        if ability.name() == WRITE.name() {
+            return Ok(!self.is_guest);
+        }
+
+        laravel_rust_mcp_access::may_grant(self, ability).await
     }
 }
 
@@ -136,7 +140,7 @@ impl McpHolder for User {
 }
 ```
 
-A token reaches an area while it has the area's ability and its holder may still reach the area and grant the ability, both asked on every request, so taking a permission away takes it from the user's tokens at once. `may_reach` has no default: `may_grant` grants everything unless you say otherwise, so an application that forgot it would open every area to everyone. Likewise `mcp:write`: a holder whose `may_grant` refuses it issues only tokens that read, and their tokens stop writing.
+A token reaches an area while it has the area's ability and its holder may still reach the area and grant the ability, both asked on every request, so taking a permission away takes it from the user's tokens at once. `may_reach` has no default: `may_grant` grants everything unless you say otherwise, so an application that forgot it would open every area to everyone. Likewise `mcp:write`: a holder whose `may_grant` refuses it issues only tokens that read, and their tokens stop writing. `laravel_rust_mcp_access::may_grant` answers the areas by `may_reach`, so whatever offers abilities from `grantable`, such as the consent page of an authorization server, offers only the areas the holder reaches.
 
 Every API token of the application counts, whatever it was issued for: one with an area's ability, or with `*`, reaches the area as far as its holder may, and one without any reaches nothing. An ability is known by its name alone, so an application ability given later under the name of an area you dropped comes back to life in the tokens that still carry it.
 

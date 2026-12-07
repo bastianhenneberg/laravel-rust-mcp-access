@@ -221,6 +221,30 @@ pub trait McpHolder: HasApiTokens {
     }
 }
 
+/// Answers [`HasApiTokens::may_grant`] for the areas: an area's ability goes only to who may reach it.
+///
+/// So whatever offers abilities, the token form or an authorization server's consent page, offers only the areas the
+/// holder [reaches](McpHolder::may_reach). Every other ability, [`WRITE`] and the application's own, is given: answer
+/// those before asking this, when the application limits them.
+///
+/// ```ignore
+/// impl HasApiTokens for User {
+///     async fn may_grant(&self, ability: &Ability) -> laravel::Result<bool> {
+///         laravel_rust_mcp_access::may_grant(self, ability).await
+///     }
+/// }
+/// ```
+///
+/// # Errors
+///
+/// When [`McpHolder::may_reach`] fails.
+pub async fn may_grant<H: McpHolder>(holder: &H, ability: &Ability) -> laravel::Result<bool> {
+    match H::Area::of(ability) {
+        Some(area) => holder.may_reach(area).await,
+        None => Ok(true),
+    }
+}
+
 /// The areas `holder` may reach, in the order the pages show them.
 pub(crate) async fn reachable<H: McpHolder>(holder: &H) -> laravel::Result<Vec<H::Area>> {
     let mut reachable = Vec::new();
