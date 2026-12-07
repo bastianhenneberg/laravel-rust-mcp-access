@@ -24,7 +24,7 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 
 - Rust 1.99 or newer
 - `laravel-rust` 0.2 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switches are kept
-- `laravel-rust-api-tokens` 0.2, set up as its README says, for the same holder type
+- `laravel-rust-api-tokens` 0.3, set up as its README says, for the same holder type
 - `schemars` 1, to derive the schema of your tools' arguments
 - A `users` table, or whatever holds your tokens. PostgreSQL, MySQL 8.4, MariaDB 11.8 and SQLite are tested.
 

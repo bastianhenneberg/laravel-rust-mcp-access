@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## 0.3.0 – Unreleased
+## 0.3.0 – 2026-12-07
 
 Clients can sign in to the endpoint through an OAuth authorization server, as the MCP authorization specification asks,
 next to the tokens people issue themselves.
