@@ -232,6 +232,17 @@ Besides the pages for the tokens, the log and the settings, `vendor/mcp-access/c
 - A holder's tokens make up to 50 requests a minute together, the whole minute at once if need be; past that they get `429` with `Retry-After`, the seconds until it may go on. Bodies are limited to 256 KB, and a browser's request from another origin gets `403`.
 - A tool the token may not use answers exactly like one that doesn't exist.
 
+### Signing in through OAuth
+
+An agent can sign in in the browser instead of with a copied token, as the MCP authorization specification asks, through an authorization server such as [laravel-rust-oauth](https://github.com/bastianhenneberg/laravel-rust-oauth). Name it, and mount `routes` among the API routes without a prefix:
+
+```rust,ignore
+providers.add(McpAccessServiceProvider::<User>::new(tools()).authorized_by("https://example.com"));
+routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
+```
+
+The endpoint then publishes its metadata at `/.well-known/oauth-protected-resource/mcp` (RFC 9728), with the server and the scopes, the areas' abilities and `mcp:write`, and a request without a working token gets `WWW-Authenticate: Bearer resource_metadata="…", scope="…"`. The server's tokens are bound to `resource()`, the endpoint's URL, and work nowhere else; the tokens people issue themselves keep working. Without `authorized_by` nothing of this exists.
+
 ## Tools
 
 A tool implements `Tool<User>`: its name (`area_action`), its area, its `Effect`, a description in the user's language, the JSON Schema of its arguments, and `call`. Derive the schema from the arguments' type, so it can't name other fields than the tool reads:

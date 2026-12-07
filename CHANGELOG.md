@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.3.0 – Unreleased
+
+Clients can sign in to the endpoint through an OAuth authorization server, as the MCP authorization specification asks,
+next to the tokens people issue themselves.
+
+### Upgrading
+
+1. Raise the dependency to `0.3` together with laravel-rust-api-tokens `0.3`, and run `laravel migrate` for its new
+   column. Packages that depend on both, such as an authentication or audit package, move with them.
+2. Without `authorized_by`, the endpoint answers as before: no metadata route, and the same `401` without a pointer to a
+   server. Tokens issued before have no resource and keep working.
+3. Mount `routes` among the API routes without a prefix (`api_prefix("")`), so the metadata lands at
+   `/.well-known/oauth-protected-resource/mcp`, where a client looks for it.
+
+### Added
+
+- `McpAccessServiceProvider::authorized_by(issuer)`: names the authorization server. The endpoint then publishes its
+  metadata at `/.well-known/oauth-protected-resource/mcp` (RFC 9728) with the server, its scopes and the header it
+  takes, and tells a request without a working token where to get one in `WWW-Authenticate` (RFC 9728 §5.1).
+- `resource()`: the endpoint as a resource (RFC 8707), the URL a client names when it asks for a token.
+
+### Changed
+
+- The endpoint checks tokens with `authenticate_for` of laravel-rust-api-tokens 0.3: tokens bound to it work there,
+  tokens bound to another resource don't, and unbound tokens work as before.
+- Requires laravel-rust-api-tokens 0.3.
+
+### Semver
+
+A minor release, because laravel-rust-api-tokens, whose types this package's public API uses, moves to 0.3.
+
 ## 0.2.4 – 2026-12-06
 
 What is switched for MCP is told as an event, for an audit log or anything else that needs to know.

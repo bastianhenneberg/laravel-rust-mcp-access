@@ -20,6 +20,7 @@ pub mod events;
 mod menu;
 mod notice;
 pub mod oversight;
+mod resource;
 mod server;
 mod settings;
 mod switch;
@@ -46,6 +47,7 @@ pub use oversight::actions::ListedAction;
 pub use oversight::{
     Asking, Described, Holder, HolderIds, InvalidHolder, McpAdministration, OwnTokens, Revoked, Visible,
 };
+pub use resource::resource;
 pub use settings::{AreaState, McpSettings};
 pub use switch::endpoint;
 pub use token::{
@@ -79,6 +81,7 @@ pub struct McpAccessServiceProvider<U: McpHolder + 'static> {
     tools: Tools<U>,
     secrets: SecretFields,
     administration: oversight::Administration,
+    authorization_server: resource::AuthorizationServer,
     user: PhantomData<fn() -> U>,
 }
 
@@ -90,6 +93,7 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
             tools: Tools::new(tools),
             secrets: SecretFields::default(),
             administration: oversight::Administration::nobody(),
+            authorization_server: resource::AuthorizationServer::default(),
             user: PhantomData,
         }
     }
@@ -108,6 +112,19 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
     #[must_use]
     pub fn administered_by(mut self, administration: impl McpAdministration) -> Self {
         self.administration = oversight::Administration::of(administration);
+        self
+    }
+
+    /// Lets clients also sign in through the OAuth authorization server whose issuer is `issuer`, such as
+    /// `https://example.com`, as the MCP authorization specification asks.
+    ///
+    /// The endpoint then publishes its metadata at `/.well-known/oauth-protected-resource/mcp` (RFC 9728), and a
+    /// request without a working token is told where it is, and which scopes there are, in `WWW-Authenticate`. The
+    /// server issues tokens of `laravel-rust-api-tokens` bound to [`resource`], which work here and nowhere else;
+    /// the tokens holders issue themselves keep working.
+    #[must_use]
+    pub fn authorized_by(mut self, issuer: impl Into<String>) -> Self {
+        self.authorization_server = resource::AuthorizationServer(Some(issuer.into()));
         self
     }
 
@@ -136,6 +153,7 @@ impl<U: McpHolder + 'static> std::fmt::Debug for McpAccessServiceProvider<U> {
             .field("tools", &self.tools)
             .field("secrets", &self.secrets)
             .field("administration", &self.administration)
+            .field("authorization_server", &self.authorization_server)
             .finish()
     }
 }
@@ -149,6 +167,7 @@ impl<U: McpHolder + 'static> ServiceProvider for McpAccessServiceProvider<U> {
         app.instance(self.tools.clone());
         app.instance(self.secrets.clone());
         app.instance(self.administration.clone());
+        app.instance(self.authorization_server.clone());
     }
 
     fn boot(&self, _app: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
@@ -156,8 +175,11 @@ impl<U: McpHolder + 'static> ServiceProvider for McpAccessServiceProvider<U> {
     }
 }
 
-/// The MCP endpoint, `POST /mcp`, for users of type `U`. Mount it among the application's API routes, which keep
-/// no session and check no CSRF token: a client signs in with its token on every request.
+/// The MCP endpoint, `POST /mcp`, for users of type `U`.
+///
+/// With an [authorization server](McpAccessServiceProvider::authorized_by) also its metadata at
+/// `/.well-known/oauth-protected-resource/mcp`. Mount them among the application's API routes, without a prefix,
+/// which keep no session and check no CSRF token: a client signs in with its token on every request.
 ///
 /// ```ignore
 /// routing.api(|route| laravel_rust_mcp_access::routes::<User>(route)).api_prefix("");
@@ -167,6 +189,12 @@ pub fn routes<U: McpHolder + 'static>(route: &mut Router) {
         .post("/mcp", server::serve::<U>)
         .middleware(RequireFeature::new(endpoint).otherwise(async || StatusCode::NOT_FOUND))
         .middleware(LimitBody::bytes(256 * 1024));
+    route
+        .get(
+            "/.well-known/oauth-protected-resource/mcp",
+            resource::metadata::<U::Area>,
+        )
+        .middleware(RequireFeature::new(endpoint).otherwise(async || StatusCode::NOT_FOUND));
 }
 
 /// The pages for whoever looks after MCP: everyone's tokens at `/mcp/tokens`, and the log at `/mcp/actions`.

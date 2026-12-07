@@ -11,7 +11,7 @@ use laravel::feature;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit, TooManyAttempts};
 use laravel::validation::InvalidInput;
-use laravel_rust_api_tokens::{Authentication, Rejection, authenticate};
+use laravel_rust_api_tokens::{Authentication, Rejection, authenticate_for};
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResult, ContentBlock, DiscoverResult, ErrorCode, ErrorData,
     Implementation, InitializeResult, ListToolsResult, ProtocolVersion, RequestId, ServerCapabilities,
@@ -24,6 +24,7 @@ use crate::area::{McpArea, McpHolder, WRITE};
 use crate::audit::{self, Outcome, SecretFields};
 use crate::notice::Notice;
 use crate::oversight::Holder;
+use crate::resource::{AuthorizationServer, challenge, resource};
 use crate::settings::{AreaState, McpSettings};
 use crate::token::{self, Client};
 use crate::tool::{McpRequest, Tool, Tools};
@@ -63,18 +64,19 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
         .and_then(|message| message.get("id"))
         .cloned()
         .unwrap_or_default();
+    let server = laravel::resolve::<AuthorizationServer>().await?;
     let Authentication {
         token, holder: user, ..
-    } = match authenticate::<U>(&request).await {
+    } = match authenticate_for::<U>(&request, &resource()).await {
         Ok(Ok(authenticated)) => authenticated,
-        Ok(Err(rejection)) => return Err(rejection.into_error()),
+        Ok(Err(rejection)) => return Err(challenge::<U::Area>(rejection, &server)),
         Err(error) => match error.downcast_ref::<TooManyAttempts>() {
             Some(limited) => return Ok(throttled(limited, &id, Notice::english)),
             None => return Err(error),
         },
     };
     if !user.may_use_mcp().await? {
-        return Err(Rejection::Invalid.into_error());
+        return Err(challenge::<U::Area>(Rejection::Invalid, &server));
     }
     if let Err(limited) = rate_limit::attempt(&format!("mcp:{}", Holder::of(&user)?), Limit::per_minute(50)).await? {
         let answer = async { throttled(&limited, &id, |notice| user.translate(notice)) };
