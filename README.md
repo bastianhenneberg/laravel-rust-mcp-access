@@ -4,6 +4,8 @@ MCP for applications built with [Laravel for Rust](https://laravel.com/rust/docs
 
 This is a community package. It is not made, maintained or endorsed by Laravel. Deutsch: [README.de.md](https://github.com/bastianhenneberg/laravel-rust-mcp-access/blob/main/README.de.md).
 
+**Early release.** This package is young, and its API may still change before 1.0. Versions follow semver: a change that breaks your code comes with a new minor version (0.x) and a note in CHANGELOG.md.
+
 ```rust,ignore
 use laravel_rust_api_tokens::{Abilities, ApiTokensServiceProvider};
 use laravel_rust_mcp_access::McpAccessServiceProvider;
@@ -457,6 +459,10 @@ cargo deny check
 scripts/rust-like-ci.sh                        # CI's Rust jobs with the Rust CI pins, in Docker, with its own PostgreSQL, MySQL, MariaDB and SQLite
 npm ci && npm run types:check && npm run check && npm test   # the pages, against stand-ins for shadcn/ui
 ```
+
+## Starter kit
+
+[laravel-rust-react-starter-kit](https://github.com/bastianhenneberg/laravel-rust-react-starter-kit) is a Laravel for Rust application with React and Inertia that has this package built in: personal MCP tokens limited to areas and to reading, and the overview with the log of every MCP action. Start a new app from it (Use this template on GitHub) to see the package at work, or to begin with it already set up.
 
 ## License
 
