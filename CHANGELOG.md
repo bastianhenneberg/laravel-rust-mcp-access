@@ -4,6 +4,59 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.4.0 – 2026-12-08
+
+The token pages and the settings bring their guard with them. An application that mounted `settings_routes` without
+one let everyone signed in switch MCP for the whole installation; now it can't mount them without saying who may.
+
+### Upgrading
+
+1. Raise the dependency to `0.4` together with laravel-rust-api-tokens `0.4`, whose `HasApiTokens` needs
+   `may_use_tokens` and `may_grant` from every holder.
+2. Write `may_oversee` and `may_switch` in your `McpAdministration`, with the answers your guards gave until now:
+
+   ```rust,ignore
+   impl McpAdministration for Administration {
+       type Admin = User;
+
+       async fn may_oversee(&self, admin: &User) -> laravel::Result<bool> {
+           admin.has_permission(&MANAGE_MCP).await
+       }
+
+       async fn may_switch(&self, admin: &User) -> laravel::Result<bool> {
+           Ok(admin.is_super_admin)
+       }
+
+       // visible, describe... as before
+   }
+   ```
+
+3. Take your guards out from in front of the routes:
+
+   ```rust,ignore
+   // before
+   route.prefix("/admin").middleware(RequirePermission::<User>::new(MANAGE_MCP)).group(laravel_rust_mcp_access::admin_routes);
+   route.prefix("/super-admin").middleware(ensure_super_admin).group(laravel_rust_mcp_access::settings_routes);
+   // now
+   route.prefix("/admin").group(laravel_rust_mcp_access::admin_routes);
+   route.prefix("/super-admin").group(laravel_rust_mcp_access::settings_routes);
+   ```
+
+### Changed
+
+- `McpAdministration` has two more methods without a default: `may_oversee`, asked before every route of
+  `admin_routes` reads its input, and `may_switch`, asked before `settings_routes` does. `OwnTokens` answers yes to
+  overseeing one's own tokens and no to switching.
+- `admin_routes` and `settings_routes` mount the framework's `Authenticate` and those checks: a guest is sent to the
+  login page, and whoever they turn away gets `404`. Without an administration, every one of their routes answers
+  `404`; until 0.3 the token pages showed nothing and the settings answered everyone.
+- Requires laravel-rust-api-tokens 0.4.
+
+### Semver
+
+A minor release: `McpAdministration` has new required methods, the pages answer `404` where an application's guard
+answered `403`, and laravel-rust-api-tokens, whose types this package's public API uses, moves to 0.4.
+
 ## 0.3.0 – 2026-12-07
 
 Clients can sign in to the endpoint through an OAuth authorization server, as the MCP authorization specification asks,

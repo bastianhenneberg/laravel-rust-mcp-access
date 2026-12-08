@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use laravel::auth::Authenticatable;
 use laravel::db::{self, Condition, col};
+use laravel::http::{Middleware, Next};
 use laravel::prelude::*;
 use serde::Serialize;
 
@@ -168,16 +169,64 @@ pub enum Revoked {
     All(u64),
 }
 
-/// What only the application knows about the people who look after MCP: whose tokens they may see, how a holder
-/// shows for them, and whether they may revoke its tokens.
+/// What only the application knows about the people who look after MCP: who may open the pages, whose tokens they
+/// may see, how a holder shows for them, and whether they may revoke its tokens.
 ///
 /// The package asks before it reads any input, and leaves out whatever [`visible`](Self::visible) and
 /// [`describe`](Self::describe) leave out. Hand it to the provider with
 /// [`administered_by`](crate::McpAccessServiceProvider::administered_by); an application whose only holders are its users
-/// may hand in [`OwnTokens`]. Without either, the pages show nothing.
+/// may hand in [`OwnTokens`]. Without either, the pages answer `404` to everyone.
+///
+/// Who may open the pages has no default: an administration without [`may_oversee`](Self::may_oversee) and
+/// [`may_switch`](Self::may_switch) doesn't compile.
+///
+/// ```compile_fail,E0046
+/// use std::collections::HashMap;
+///
+/// # use laravel::auth::Authenticatable;
+/// use laravel_rust_mcp_access::{Asking, Described, Holder, McpAdministration, Visible};
+///
+/// # #[derive(Clone)]
+/// struct User;
+/// # impl Authenticatable for User {
+/// #     type Id = i64;
+/// #     fn auth_id(&self) -> i64 { 1 }
+/// #     fn auth_password(&self) -> Option<&laravel::hash::PasswordHash> { None }
+/// #     fn remember_token(&self) -> Option<&str> { None }
+/// # }
+/// struct Administration;
+///
+/// impl McpAdministration for Administration {
+///     type Admin = User;
+///
+///     async fn visible(&self, _admin: &User) -> laravel::Result<Visible> {
+///         Ok(Visible::Only(Vec::new()))
+///     }
+///
+///     async fn describe(
+///         &self,
+///         _admin: &User,
+///         _holders: Vec<Holder>,
+///         _asking: Asking,
+///     ) -> laravel::Result<HashMap<Holder, Described>> {
+///         Ok(HashMap::new())
+///     }
+/// }
+/// ```
 pub trait McpAdministration: Send + Sync + 'static {
     /// The person signed in on the pages.
     type Admin: Authenticatable + Send + Sync + 'static;
+
+    /// Whether `admin` may open the pages of [`admin_routes`](crate::admin_routes), to see what
+    /// [`visible`](Self::visible) shows them. Asked before every one of those routes reads its input; to someone who
+    /// may not, they answer `404`. The application always answers it: there is no default.
+    fn may_oversee(&self, admin: &Self::Admin) -> impl Future<Output = laravel::Result<bool>> + Send;
+
+    /// Whether `admin` may switch MCP and its areas for the whole installation, on the page of
+    /// [`settings_routes`](crate::settings_routes). Asked before those routes read their input; to someone who may
+    /// not, they answer `404`. Usually stricter than [`may_oversee`](Self::may_oversee), such as super admins only.
+    /// The application always answers it: there is no default.
+    fn may_switch(&self, admin: &Self::Admin) -> impl Future<Output = laravel::Result<bool>> + Send;
 
     /// Whose tokens and log entries `admin` may learn of.
     fn visible(&self, admin: &Self::Admin) -> impl Future<Output = laravel::Result<Visible>> + Send;
@@ -237,6 +286,9 @@ pub trait McpAdministration: Send + Sync + 'static {
 
 /// The answers of an application whose only holders are its users, of type `U`: everyone sees and revokes only
 /// their own tokens.
+///
+/// Nobody switches MCP for the installation through them; an application that offers the page of
+/// [`settings_routes`](crate::settings_routes) answers with its own [`McpAdministration`].
 pub struct OwnTokens<U>(PhantomData<fn() -> U>);
 
 impl<U> OwnTokens<U> {
@@ -261,6 +313,14 @@ impl<U> fmt::Debug for OwnTokens<U> {
 
 impl<U: McpHolder + Authenticatable> McpAdministration for OwnTokens<U> {
     type Admin = U;
+
+    fn may_oversee(&self, _: &U) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(true))
+    }
+
+    fn may_switch(&self, _: &U) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(false))
+    }
 
     fn visible(&self, admin: &U) -> impl Future<Output = laravel::Result<Visible>> + Send {
         std::future::ready(Holder::of(admin).map(|me| Visible::Only(vec![me])))
@@ -294,6 +354,8 @@ type Boxed<'a, T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send + 'a>
 /// [`McpAdministration`] without its admin type, so the routes need none: each call finds the person behind the
 /// request itself.
 pub(crate) trait Administer: Send + Sync {
+    fn may_oversee<'a>(&'a self, request: &'a Request) -> Boxed<'a, bool>;
+    fn may_switch<'a>(&'a self, request: &'a Request) -> Boxed<'a, bool>;
     fn visible<'a>(&'a self, request: &'a Request) -> Boxed<'a, Visible>;
     fn describe<'a>(
         &'a self,
@@ -316,6 +378,24 @@ async fn admin<A: McpAdministration>(request: &Request) -> laravel::Result<A::Ad
 struct Erased<A>(A);
 
 impl<A: McpAdministration> Administer for Erased<A> {
+    fn may_oversee<'a>(&'a self, request: &'a Request) -> Boxed<'a, bool> {
+        Box::pin(async move {
+            match request.user::<A::Admin>().await? {
+                Some(admin) => self.0.may_oversee(&admin).await,
+                None => Ok(false),
+            }
+        })
+    }
+
+    fn may_switch<'a>(&'a self, request: &'a Request) -> Boxed<'a, bool> {
+        Box::pin(async move {
+            match request.user::<A::Admin>().await? {
+                Some(admin) => self.0.may_switch(&admin).await,
+                None => Ok(false),
+            }
+        })
+    }
+
     fn visible<'a>(&'a self, request: &'a Request) -> Boxed<'a, Visible> {
         Box::pin(async move { self.0.visible(&admin::<A>(request).await?).await })
     }
@@ -354,6 +434,14 @@ impl<A: McpAdministration> Administer for Erased<A> {
 struct Nobody;
 
 impl Administer for Nobody {
+    fn may_oversee<'a>(&'a self, _: &'a Request) -> Boxed<'a, bool> {
+        Box::pin(std::future::ready(Ok(false)))
+    }
+
+    fn may_switch<'a>(&'a self, _: &'a Request) -> Boxed<'a, bool> {
+        Box::pin(std::future::ready(Ok(false)))
+    }
+
     fn visible<'a>(&'a self, _: &'a Request) -> Boxed<'a, Visible> {
         Box::pin(std::future::ready(Ok(Visible::Only(Vec::new()))))
     }
@@ -396,6 +484,34 @@ impl Administration {
 impl fmt::Debug for Administration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Administration")
+    }
+}
+
+/// Lets only someone [`McpAdministration::may_oversee`] admits through, before a route of
+/// [`admin_routes`](crate::admin_routes) reads its input: `404` for everyone else. Behind the framework's
+/// `Authenticate`, which sends a guest to the login.
+pub(crate) struct MayOversee;
+
+impl Middleware for MayOversee {
+    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        let administration = laravel::resolve::<Administration>().await?;
+        laravel::abort_unless(administration.0.may_oversee(&request).await?, 404)?;
+
+        Ok(next.run(request).await)
+    }
+}
+
+/// Lets only someone [`McpAdministration::may_switch`] admits through, before a route of
+/// [`settings_routes`](crate::settings_routes) reads its input: `404` for everyone else. Behind the framework's
+/// `Authenticate`, which sends a guest to the login.
+pub(crate) struct MaySwitch;
+
+impl Middleware for MaySwitch {
+    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        let administration = laravel::resolve::<Administration>().await?;
+        laravel::abort_unless(administration.0.may_switch(&request).await?, 404)?;
+
+        Ok(next.run(request).await)
     }
 }
 

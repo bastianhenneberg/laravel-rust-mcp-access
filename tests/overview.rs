@@ -434,30 +434,58 @@ fn own_tokens() -> Application {
     common::configure_with(|provider| provider.administered_by(OwnTokens::<User>::new())).create()
 }
 
+#[laravel::test(app = common::create)]
+async fn someone_the_application_turns_away_finds_no_page_and_revokes_nothing(app: Application) -> laravel::Result<()> {
+    let ada = admin("Ada").await?;
+    let ada_token = token_of(&ada).await?;
+    let mut former = admin("Former").await?;
+    update!(former { is_active: false }).await?;
+
+    for path in ["/oversight/mcp/tokens", "/oversight/mcp/actions"] {
+        app.get(path)
+            .header("accept", "application/json")
+            .await
+            .assert_unauthorized();
+        app.get(path)
+            .header("accept", "application/json")
+            .acting_as(&former)
+            .await
+            .assert_not_found();
+    }
+    app.delete(format!("/oversight/mcp/tokens/{ada_token}"))
+        .header("accept", "application/json")
+        .acting_as(&former)
+        .await
+        .assert_not_found();
+    app.delete(format!("/oversight/mcp/holders/user/{}/tokens", ada.id))
+        .header("accept", "application/json")
+        .acting_as(&former)
+        .await
+        .assert_not_found();
+
+    assert_eq!(ApiToken::query().count().await?, 1);
+
+    Ok(())
+}
+
 #[laravel::test(app = unanswered)]
-async fn without_the_applications_answers_nobody_sees_any_token(app: Application) -> laravel::Result<()> {
+async fn without_the_applications_answers_the_pages_are_not_there(app: Application) -> laravel::Result<()> {
     let ada = admin("Ada").await?;
     let ada_token = token_of(&ada).await?;
     logged(&ada, json!({})).await?;
 
-    app.get("/oversight/mcp/tokens")
-        .header("accept", "application/json")
-        .acting_as(&ada)
-        .await
-        .assert_ok()
-        .assert_json_count_at("tokens", 0)
-        .assert_json_path("holders", json!([]));
-    app.get("/oversight/mcp/actions")
-        .header("accept", "application/json")
-        .acting_as(&ada)
-        .await
-        .assert_json_count_at("actions", 0)
-        .assert_json_path("holders", json!([]));
+    for path in ["/oversight/mcp/tokens", "/oversight/mcp/actions", "/admin/mcp/settings"] {
+        app.get(path)
+            .header("accept", "application/json")
+            .acting_as(&ada)
+            .await
+            .assert_not_found();
+    }
     app.delete(format!("/oversight/mcp/tokens/{ada_token}"))
         .header("accept", "application/json")
         .acting_as(&ada)
         .await
-        .assert_status(404);
+        .assert_not_found();
 
     assert_eq!(ApiToken::query().count().await?, 1);
 

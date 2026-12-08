@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
-use laravel::auth::{Auth, Authenticatable, RememberToken};
+use laravel::auth::{Authenticatable, RememberToken};
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::PasswordHash;
-use laravel::http::{Next, middleware};
 #[cfg(feature = "ui")]
 use laravel::inertia;
 use laravel::model::{self, create, model};
@@ -77,6 +76,10 @@ impl HasApiTokens for User {
 
     fn token_holder_id(&self) -> i64 {
         self.id
+    }
+
+    fn may_use_tokens(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(self.is_active))
     }
 
     /// Changing things for everyone but Reader; every area, which only [`McpHolder::may_reach`] limits.
@@ -322,11 +325,20 @@ impl inertia::Middleware for Pages {
 }
 
 /// Who looks after MCP in the tests: an administrator sees everyone but the user called Root, and revokes the tokens of
-/// everyone but another administrator; anyone else sees and revokes only their own.
+/// everyone but another administrator; anyone else active sees and revokes only their own. Only an administrator
+/// switches MCP.
 pub struct Overseers;
 
 impl McpAdministration for Overseers {
     type Admin = User;
+
+    fn may_oversee(&self, admin: &User) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(admin.is_active))
+    }
+
+    fn may_switch(&self, admin: &User) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(admin.is_admin))
+    }
 
     fn visible(&self, admin: &User) -> impl Future<Output = laravel::Result<Visible>> + Send {
         let visible = if admin.is_admin {
@@ -369,25 +381,6 @@ impl McpAdministration for Overseers {
     fn may_name_without_tokens(&self, admin: &User, _: &Holder) -> impl Future<Output = laravel::Result<bool>> + Send {
         std::future::ready(Ok(admin.is_admin))
     }
-}
-
-/// The application's guard in front of the package's token pages: anyone signed in.
-#[middleware]
-async fn signed_in(auth: Auth<User>, request: Request, next: Next) -> laravel::Result<Response> {
-    laravel::abort_unless(auth.check().await?, 401)?;
-
-    Ok(next.run(request).await)
-}
-
-/// The application's guard in front of the package's settings: administrators only.
-#[middleware]
-async fn administrators(auth: Auth<User>, request: Request, next: Next) -> laravel::Result<Response> {
-    let Some(user) = auth.user().await? else {
-        return Err(laravel::abort(401));
-    };
-    laravel::abort_unless(user.is_admin, 403)?;
-
-    Ok(next.run(request).await)
 }
 
 pub fn configure() -> ApplicationBuilder {
@@ -443,14 +436,8 @@ pub fn configure_without_database(
         .with_routing(|routing, _| {
             routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
             routing.web(|route| {
-                route
-                    .prefix("/admin")
-                    .middleware(administrators)
-                    .group(laravel_rust_mcp_access::settings_routes);
-                route
-                    .prefix("/oversight")
-                    .middleware(signed_in)
-                    .group(laravel_rust_mcp_access::admin_routes);
+                route.prefix("/admin").group(laravel_rust_mcp_access::settings_routes);
+                route.prefix("/oversight").group(laravel_rust_mcp_access::admin_routes);
             });
         })
         .with_middleware(|middleware, _| {

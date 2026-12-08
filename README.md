@@ -109,7 +109,8 @@ use laravel_rust_api_tokens::{Ability, HasApiTokens};
 use laravel_rust_mcp_access::{McpHolder, WRITE};
 
 impl HasApiTokens for User {
-    // find_token_holder, token_holder_id... as for any API token, and whether the user may give a token an ability:
+    // find_token_holder, token_holder_id, may_use_tokens... as for any API token, and whether the user may give a
+    // token an ability:
     // changing things unless a guest, an area where they reach it.
     async fn may_grant(&self, ability: &Ability) -> laravel::Result<bool> {
         if ability.name() == WRITE.name() {
@@ -154,31 +155,25 @@ Users needn't be the only holders. Another kind, such as a service account that 
 
 ## 5. What only your application knows
 
-Your tools, who may look after MCP, and whose tokens they see. Mount the endpoint among the API routes, which keep no session and check no CSRF token, and the token pages and the settings under the prefixes and behind the guards of your choice:
+Your tools, who may look after MCP, and whose tokens they see. Mount the endpoint among the API routes, which keep no session and check no CSRF token, and the token pages and the settings under the prefixes of your choice. They bring their guard with them: `Authenticate`, and `404` for whoever your `McpAdministration` turns away:
 
 ```rust,ignore
 .with_routing(|routing, _| {
     routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
     routing.web(|route| {
-        route
-            .prefix("/admin")
-            .middleware(RequirePermission::<User>::new(MANAGE_MCP))
-            .group(laravel_rust_mcp_access::admin_routes);
-        route
-            .prefix("/super-admin")
-            .middleware(ensure_super_admin)
-            .group(laravel_rust_mcp_access::settings_routes);
+        route.prefix("/admin").group(laravel_rust_mcp_access::admin_routes);
+        route.prefix("/super-admin").group(laravel_rust_mcp_access::settings_routes);
     });
 })
 ```
 
-Whose tokens and log entries each person on the token pages sees, and whose tokens they may revoke, your application answers through `McpAdministration` (see [Looking after tokens](#looking-after-tokens)). An application whose only holders are its users and where everyone looks after just their own tokens hands in `OwnTokens`:
+Who may open the token pages (`may_oversee`) and the settings (`may_switch`), whose tokens and log entries each person there sees, and whose tokens they may revoke, your application answers through `McpAdministration` (see [Looking after tokens](#looking-after-tokens)). An application whose only holders are its users and where everyone looks after just their own tokens hands in `OwnTokens`:
 
 ```rust,ignore
 McpAccessServiceProvider::<User>::new(tools()).administered_by(OwnTokens::<User>::new())
 ```
 
-Without either, the token pages show nothing.
+Without either, the token pages and the settings answer `404` to everyone.
 
 ## 6. Switch it on
 
@@ -285,6 +280,15 @@ The token pages ask your application, through the `McpAdministration` you hand t
 ```rust,ignore
 impl McpAdministration for Administration {
     type Admin = User;
+
+    // Who opens the token pages, and who switches MCP for the installation: no default, so neither is open by mistake.
+    async fn may_oversee(&self, admin: &User) -> laravel::Result<bool> {
+        admin.has_permission(&MANAGE_MCP).await
+    }
+
+    async fn may_switch(&self, admin: &User) -> laravel::Result<bool> {
+        Ok(admin.is_super_admin)
+    }
 
     async fn visible(&self, admin: &User) -> laravel::Result<Visible> {
         // Everyone's but the super admins', within the list's own query...
@@ -415,6 +419,18 @@ Timestamps are `string`, as serde sends them; a logged call's `arguments` are an
 ## Updating
 
 After `cargo update`, run `laravel mcp-access:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do.
+
+## Upgrading from 0.3
+
+Raise the version to `0.4`, with laravel-rust-api-tokens `0.4`. The compiler shows every place to change:
+
+1. `HasApiTokens` needs `may_use_tokens` and `may_grant` from every holder: see the API tokens' CHANGELOG.
+2. `McpAdministration` needs `may_oversee`, who opens the token pages, and `may_switch`, who switches MCP for the
+   installation: the answers your guards in front of `admin_routes` and `settings_routes` gave until now. `OwnTokens`
+   lets everyone signed in oversee their own tokens and nobody switch.
+3. Take your guards out from in front of `admin_routes` and `settings_routes`: they bring `Authenticate` and those
+   checks with them. Whoever they turn away gets `404` instead of your guard's `403`; without an administration, every
+   page of theirs answers `404`.
 
 ## Upgrading from 0.1
 

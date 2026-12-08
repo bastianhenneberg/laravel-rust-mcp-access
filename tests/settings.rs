@@ -16,7 +16,7 @@ async fn admin() -> laravel::Result<User> {
 }
 
 #[laravel::test(app = common::create)]
-async fn only_the_guard_the_application_chose_lets_anyone_in(app: Application) -> laravel::Result<()> {
+async fn only_whom_the_application_lets_switch_finds_the_settings(app: Application) -> laravel::Result<()> {
     let bob = User::named("Bob").await?;
 
     app.get("/admin/mcp/settings")
@@ -27,13 +27,13 @@ async fn only_the_guard_the_application_chose_lets_anyone_in(app: Application) -
         .header("accept", "application/json")
         .acting_as(&bob)
         .await
-        .assert_forbidden();
+        .assert_not_found();
     app.put("/admin/mcp/settings")
         .header("accept", "application/json")
         .acting_as(&bob)
         .json(json!({ "enabled": false }))
         .await
-        .assert_forbidden();
+        .assert_not_found();
 
     assert!(McpSettings::current().await?.is_enabled());
 

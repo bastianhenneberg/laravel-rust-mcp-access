@@ -109,8 +109,8 @@ use laravel_rust_api_tokens::{Ability, HasApiTokens};
 use laravel_rust_mcp_access::{McpHolder, WRITE};
 
 impl HasApiTokens for User {
-    // find_token_holder, token_holder_id... wie für jedes API-Token, und ob der Benutzer einem Token eine Fähigkeit geben
-    // darf: das Ändern, wenn er kein Gast ist, einen Bereich, wenn er ihn erreicht.
+    // find_token_holder, token_holder_id, may_use_tokens... wie für jedes API-Token, und ob der Benutzer einem Token eine
+    // Fähigkeit geben darf: das Ändern, wenn er kein Gast ist, einen Bereich, wenn er ihn erreicht.
     async fn may_grant(&self, ability: &Ability) -> laravel::Result<bool> {
         if ability.name() == WRITE.name() {
             return Ok(!self.is_guest);
@@ -154,31 +154,25 @@ Benutzer müssen nicht die einzigen Inhaber sein. Eine andere Art, etwa ein Dien
 
 ## 5. Was nur deine Anwendung weiß
 
-Deine Werkzeuge, wer sich um MCP kümmern darf, und wessen Tokens er sieht. Hänge den Endpunkt zu den API-Routen, die keine Sitzung halten und kein CSRF-Token prüfen, und die Token-Seiten und die Einstellungen unter die Präfixe und hinter die Prüfungen deiner Wahl:
+Deine Werkzeuge, wer sich um MCP kümmern darf, und wessen Tokens er sieht. Hänge den Endpunkt zu den API-Routen, die keine Sitzung halten und kein CSRF-Token prüfen, und die Token-Seiten und die Einstellungen unter die Präfixe deiner Wahl. Sie bringen ihre Prüfung mit: `Authenticate`, und `404` für alle, die deine `McpAdministration` abweist:
 
 ```rust,ignore
 .with_routing(|routing, _| {
     routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
     routing.web(|route| {
-        route
-            .prefix("/admin")
-            .middleware(RequirePermission::<User>::new(MANAGE_MCP))
-            .group(laravel_rust_mcp_access::admin_routes);
-        route
-            .prefix("/super-admin")
-            .middleware(ensure_super_admin)
-            .group(laravel_rust_mcp_access::settings_routes);
+        route.prefix("/admin").group(laravel_rust_mcp_access::admin_routes);
+        route.prefix("/super-admin").group(laravel_rust_mcp_access::settings_routes);
     });
 })
 ```
 
-Wessen Tokens und Protokolleinträge jemand auf den Token-Seiten sieht und wessen Tokens er widerrufen darf, beantwortet deine Anwendung über `McpAdministration` (siehe [Tokens verwalten](#tokens-verwalten)). Eine Anwendung, deren einzige Inhaber ihre Benutzer sind und in der jeder nur seine eigenen Tokens verwaltet, gibt `OwnTokens` an:
+Wer die Token-Seiten (`may_oversee`) und die Einstellungen (`may_switch`) öffnen darf, wessen Tokens und Protokolleinträge jemand dort sieht und wessen Tokens er widerrufen darf, beantwortet deine Anwendung über `McpAdministration` (siehe [Tokens verwalten](#tokens-verwalten)). Eine Anwendung, deren einzige Inhaber ihre Benutzer sind und in der jeder nur seine eigenen Tokens verwaltet, gibt `OwnTokens` an:
 
 ```rust,ignore
 McpAccessServiceProvider::<User>::new(tools()).administered_by(OwnTokens::<User>::new())
 ```
 
-Ohne eines von beiden zeigen die Token-Seiten nichts.
+Ohne eines von beiden antworten die Token-Seiten und die Einstellungen allen mit `404`.
 
 ## 6. Einschalten
 
@@ -285,6 +279,15 @@ Die Token-Seiten fragen deine Anwendung über die `McpAdministration`, die du `a
 ```rust,ignore
 impl McpAdministration for Administration {
     type Admin = User;
+
+    // Wer die Token-Seiten öffnet und wer MCP für die Installation schaltet: ohne Standard, also nichts aus Versehen offen.
+    async fn may_oversee(&self, admin: &User) -> laravel::Result<bool> {
+        admin.has_permission(&MANAGE_MCP).await
+    }
+
+    async fn may_switch(&self, admin: &User) -> laravel::Result<bool> {
+        Ok(admin.is_super_admin)
+    }
 
     async fn visible(&self, admin: &User) -> laravel::Result<Visible> {
         // Die aller außer den Super-Admins, in der Abfrage der Liste selbst...
@@ -416,6 +419,18 @@ Zeitstempel sind `string`, wie serde sie schickt; die `arguments` eines protokol
 ## Aktualisieren
 
 Nach `cargo update` mit `ui` `laravel mcp-access:ui` ausführen, damit die Seiten in `resources/js` zur neuen Version passen; `assert_ui_current` scheitert, bis das geschehen ist.
+
+## Von 0.3 aktualisieren
+
+Hebe die Version auf `0.4`, mit laravel-rust-api-tokens `0.4`. Der Compiler zeigt jede Stelle:
+
+1. `HasApiTokens` verlangt von jedem Inhaber `may_use_tokens` und `may_grant`: siehe das CHANGELOG der API-Tokens.
+2. `McpAdministration` verlangt `may_oversee`, wer die Token-Seiten öffnet, und `may_switch`, wer MCP für die
+   Installation schaltet: die Antworten, die bisher deine Prüfungen vor `admin_routes` und `settings_routes` gaben.
+   `OwnTokens` lässt jeden Angemeldeten seine eigenen Tokens verwalten und niemanden schalten.
+3. Nimm deine Prüfungen vor `admin_routes` und `settings_routes` heraus: Sie bringen `Authenticate` und diese Prüfungen
+   mit. Wen sie abweisen, bekommt `404` statt der `403` deiner Prüfung; ohne Verwaltung antworten alle ihre Seiten
+   `404`.
 
 ## Von 0.1 aktualisieren
 

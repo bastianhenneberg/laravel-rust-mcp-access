@@ -38,6 +38,7 @@ mod ui;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use laravel::auth::Authenticate;
 use laravel::container::{Container, Registrar};
 use laravel::feature::RequireFeature;
 use laravel::foundation::ServiceProvider;
@@ -205,42 +206,51 @@ pub fn routes<U: McpHolder + 'static>(route: &mut Router) {
 
 /// The pages for whoever looks after MCP: everyone's tokens at `/mcp/tokens`, and the log at `/mcp/actions`.
 ///
-/// They also revoke one token, or all of a holder's. What each person sees there and may revoke, the application
-/// answers through [`McpAdministration`].
+/// They also revoke one token, or all of a holder's. Who may open them, what each person sees there and what they
+/// may revoke, the application answers through [`McpAdministration`]: the routes bring the framework's
+/// `Authenticate` and a check of [`may_oversee`](McpAdministration::may_oversee) with them, and answer `404` to
+/// whoever it turns away. Without an administration they answer `404` to everyone.
 ///
-/// Mount them among the application's web routes, under the prefix and behind the guard you choose; they answer
-/// JSON to a client that asks for it, and without the `ui` feature to every client.
+/// Mount them among the application's web routes, under the prefix you choose; they answer JSON to a client that
+/// asks for it, and without the `ui` feature to every client.
 ///
 /// ```ignore
 /// routing.web(|route| {
-///     route
-///         .prefix("/administration")
-///         .middleware(RequirePermission::<User>::new(MANAGE_MCP))
-///         .group(laravel_rust_mcp_access::admin_routes);
+///     route.prefix("/administration").group(laravel_rust_mcp_access::admin_routes);
 /// });
 /// ```
 pub fn admin_routes(route: &mut Router) {
-    route.get("/mcp/tokens", oversight::tokens::index);
-    route.delete("/mcp/tokens/{api_token}", oversight::tokens::destroy);
-    route.delete("/mcp/holders/{kind}/{id}/tokens", oversight::tokens::revoke_all);
-    route.get("/mcp/actions", oversight::actions::index);
+    route
+        .middleware(Authenticate)
+        .middleware(oversight::MayOversee)
+        .group(|route| {
+            route.get("/mcp/tokens", oversight::tokens::index);
+            route.delete("/mcp/tokens/{api_token}", oversight::tokens::destroy);
+            route.delete("/mcp/holders/{kind}/{id}/tokens", oversight::tokens::revoke_all);
+            route.get("/mcp/actions", oversight::actions::index);
+        });
 }
 
 /// The settings page, `/mcp/settings`, which switches MCP and its areas for the whole installation.
 ///
-/// Mount it among the application's web routes, under the prefix and behind the guard you choose, usually a stricter
-/// one than [`admin_routes`]'s; it answers JSON to a client that asks for it, and without the `ui` feature to every
-/// client.
+/// Who may, the application answers through [`McpAdministration::may_switch`]: the routes bring the framework's
+/// `Authenticate` and that check with them, and answer `404` to whoever it turns away. Without an administration they
+/// answer `404` to everyone.
+///
+/// Mount it among the application's web routes, under the prefix you choose; it answers JSON to a client that asks
+/// for it, and without the `ui` feature to every client.
 ///
 /// ```ignore
 /// routing.web(|route| {
-///     route
-///         .prefix("/super-admin")
-///         .middleware(ensure_super_admin)
-///         .group(laravel_rust_mcp_access::settings_routes);
+///     route.prefix("/super-admin").group(laravel_rust_mcp_access::settings_routes);
 /// });
 /// ```
 pub fn settings_routes(route: &mut Router) {
-    route.get("/mcp/settings", administration::show);
-    route.put("/mcp/settings", administration::update);
+    route
+        .middleware(Authenticate)
+        .middleware(oversight::MaySwitch)
+        .group(|route| {
+            route.get("/mcp/settings", administration::show);
+            route.put("/mcp/settings", administration::update);
+        });
 }
