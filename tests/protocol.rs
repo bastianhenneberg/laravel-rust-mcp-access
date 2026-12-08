@@ -297,7 +297,7 @@ async fn switched_off_mcp_is_gone_records_nothing_and_comes_back_as_it_was(app: 
     rpc(&app, &token, "tools/call", json!({ "name": "notes_list" }))
         .await
         .assert_not_found();
-    for page in ["/oversight/mcp/tokens", "/oversight/mcp/actions", "/admin/mcp/settings"] {
+    for page in ["/oversight/mcp/tokens", "/oversight/mcp/actions"] {
         app.get(page)
             .header("accept", "application/json")
             .acting_as(&boss)
@@ -313,11 +313,22 @@ async fn switched_off_mcp_is_gone_records_nothing_and_comes_back_as_it_was(app: 
     laravel_rust_mcp_access::record_from_browser(&boss, &boss, "service_account_created", json!({})).await?;
     assert_eq!(McpAction::query().count().await?, logged);
 
-    feature::activate(laravel_rust_mcp_access::endpoint).await?;
+    // The settings are the switch: they stay, so that whoever switched MCP off can switch it on again...
+    app.put("/admin/mcp/settings")
+        .header("accept", "application/json")
+        .acting_as(&boss)
+        .json(json!({ "enabled": true, "areas": { "admin": "off" } }))
+        .await
+        .assert_ok()
+        .assert_json_path("enabled", true);
     assert_eq!(listed(&app, &token).await, ["notes_list", "notes_add"]);
     rpc(&app, &spare, "ping", json!({})).await.assert_ok();
     assert_eq!(McpAction::query().count().await?, logged);
-    assert_eq!(laravel_rust_mcp_access::menu().await?.len(), 3);
+    app.get("/oversight/mcp/tokens")
+        .header("accept", "application/json")
+        .acting_as(&boss)
+        .await
+        .assert_ok();
 
     Ok(())
 }

@@ -183,7 +183,7 @@ The endpoint answers while the feature flag `mcp-access` is on, and it is from t
 laravel::feature::deactivate(laravel_rust_mcp_access::endpoint).await?;
 ```
 
-`laravel mcp-access:disable` and `laravel mcp-access:enable` do the same, and so does the settings page, which is gone itself once it switched MCP off: switch it on again in the console or on your application's page for its modules. A token is revoked while MCP is off on the API tokens' page.
+`laravel mcp-access:disable` and `laravel mcp-access:enable` do the same, and so does the settings page, the one page of the package that stays while MCP is off, so that it can switch MCP on again. A token is revoked while MCP is off on the API tokens' page.
 
 Apart from the switch, the settings keep each area on, to reading only, or off (`McpSettings`, stored under `mcp-access_areas`). Switching MCP off and on again leaves them as they were. A state this version can't read, such as one a newer version or a hand wrote, switches its area off, and states stored as anything but a map, switched off as a flag, not stored as JSON or deleted switch every area off, with a warning in the log, until the settings are saved. States not stored as JSON or deleted are replaced by `"unreadable"` on the first read, which keeps every area off; the others stay as they are. Only where no states were ever stored is every area on. `mcp-access_areas_stored` notes that some were, set by the first read through `McpSettings` (the settings page, issuing a token, any MCP request), also for states an earlier version stored. Until then, states that break or are deleted count as never stored and open every area: an application that reads only `feature::all()`, as for its shared features, stores the states without the note.
 

@@ -260,8 +260,8 @@ pub fn admin_routes(route: &mut Router) {
 ///
 /// Who may, the application answers through [`McpAdministration::may_switch`]: the routes bring the framework's
 /// `Authenticate` and that check with them, and answer `404` to whoever it turns away. Without an administration they
-/// answer `404` to everyone, and so they do while MCP is [switched off](endpoint): switch it on again with
-/// `mcp-access:enable` or the application's page for its modules.
+/// answer `404` to everyone. Unlike the package's other routes they answer while MCP is [switched off](endpoint): the
+/// page is the switch, and behind itself it would leave MCP off for good once someone clicked it off.
 ///
 /// Mount it among the application's web routes, under the prefix you choose; it answers JSON to a client that asks
 /// for it, and without the `ui` feature to every client.
@@ -273,7 +273,6 @@ pub fn admin_routes(route: &mut Router) {
 /// ```
 pub fn settings_routes(route: &mut Router) {
     route
-        .middleware(switch::while_switched_on())
         .middleware(Authenticate)
         .middleware(oversight::MaySwitch)
         .group(|route| {
