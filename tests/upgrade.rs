@@ -197,7 +197,8 @@ async fn old_entry(holder: &User, token: Option<&OldToken>, source: &str, argume
         .await
 }
 
-/// The warnings logged while it is the default subscriber.
+/// The warnings the migrations log while it is the default subscriber; not the framework's, such as of a slow statement
+/// under load.
 #[derive(Clone, Default)]
 struct Warnings(Arc<Mutex<Vec<String>>>);
 
@@ -221,7 +222,10 @@ impl tracing::Subscriber for Warnings {
     fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
 
     fn event(&self, event: &tracing::Event<'_>) {
-        if *event.metadata().level() != tracing::Level::WARN {
+        let metadata = event.metadata();
+        if *metadata.level() != tracing::Level::WARN
+            || !metadata.target().starts_with(concat!(env!("CARGO_CRATE_NAME"), "::"))
+        {
             return;
         }
         let mut fields = Vec::new();
