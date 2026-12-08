@@ -162,6 +162,20 @@ describe.each(['de', 'en'])('MCP tokens (%s)', (locale) => {
         );
     });
 
+    it('scrolls the fields of a dialog taller than the window and keeps its buttons in sight', async () => {
+        const user = renderSection();
+
+        await user.click(screen.getByRole('button', { name: t('new') }));
+        const dialog = screen.getByRole('dialog', { name: t('create_title') });
+        const fields = within(dialog).getByLabelText(t('name')).closest('.overflow-y-auto') as HTMLElement;
+
+        expect(dialog.className).toContain('max-h-[calc(100dvh-2rem)]');
+        expect(within(fields).getByLabelText(t('password'))).toBeTruthy();
+        expect(within(fields).queryByRole('button', { name: t('create') })).toBeNull();
+        expect(within(fields).queryByRole('button', { name: t('cancel') })).toBeNull();
+        expect(within(dialog).getByRole('button', { name: t('create') })).toBeTruthy();
+    });
+
     it('offers an area switched off for now unticked and not to be ticked', async () => {
         const user = renderSection({
             ...mcp,

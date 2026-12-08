@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.4.1 – 2026-12-08
+
+### Fixed
+
+- A dialog taller than the window, such as making a token on a low window or a phone held sideways, scrolls its
+  fields and keeps its buttons in sight. Before, the button that makes the token lay outside the window and was
+  reachable only with Enter. Run `laravel mcp-access:ui` again after updating.
+
 ## 0.4.0 – 2026-12-08
 
 The token pages and the settings bring their guard with them. An application that mounted `settings_routes` without

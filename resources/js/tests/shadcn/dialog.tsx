@@ -12,9 +12,9 @@ export function Dialog({
     return open ? children : null;
 }
 
-export function DialogContent({ children }: { children: ReactNode }) {
+export function DialogContent({ className, children }: { className?: string; children: ReactNode }) {
     return (
-        <div role="dialog" aria-labelledby="dialog-title">
+        <div role="dialog" aria-labelledby="dialog-title" className={className}>
             {children}
         </div>
     );
