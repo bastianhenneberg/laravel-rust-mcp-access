@@ -1,4 +1,7 @@
+use std::time::Duration;
+
 use laravel::db::Json;
+use laravel::feature;
 use laravel::model::{create, model};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -124,7 +127,8 @@ pub(crate) async fn record(
 /// `action` with `arguments`, under the name of `by`, who made it.
 ///
 /// Whoever reads the log then sees what happened to an account that otherwise only acts through tokens. Keep secrets
-/// out of `arguments`.
+/// out of `arguments`. While MCP is [switched off](crate::endpoint) it writes nothing: the package records nothing
+/// then.
 ///
 /// # Errors
 ///
@@ -135,6 +139,9 @@ pub async fn record_from_browser(
     action: &str,
     arguments: Value,
 ) -> laravel::Result<()> {
+    if !feature::active(crate::endpoint).await? {
+        return Ok(());
+    }
     let made_by = Holder::of(by)?;
     create!(McpAction {
         holder_type: holder.holder_kind(),
@@ -153,7 +160,24 @@ pub async fn record_from_browser(
     Ok(())
 }
 
-/// Deletes the log's entries from before `before`, for a scheduled task of the application.
+/// How long the log keeps its entries, and when each day `mcp-access:prune` deletes older ones.
+#[derive(Clone, Debug)]
+pub(crate) struct LogKeeping {
+    pub(crate) keep_for: Duration,
+    pub(crate) prune_at: String,
+}
+
+impl Default for LogKeeping {
+    fn default() -> Self {
+        Self {
+            keep_for: Duration::from_hours(365 * 24),
+            prune_at: "03:41".to_owned(),
+        }
+    }
+}
+
+/// Deletes the log's entries from before `before`. `mcp-access:prune` calls it every day with the time the log keeps
+/// them for; call it yourself only to delete more.
 ///
 /// # Errors
 ///

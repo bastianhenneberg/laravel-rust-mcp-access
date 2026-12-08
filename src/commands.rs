@@ -1,9 +1,10 @@
-//! Console commands, so MCP can be looked after without any page: the log and the switch. Tokens are API tokens,
+//! Console commands, so MCP can be looked after without any page: the log, its pruning and the switch. Tokens are API tokens,
 //! issued, listed and revoked with the `api-tokens:` commands.
 
 use laravel::console::{Console, command};
 use laravel::{db, feature};
 
+use crate::audit::LogKeeping;
 use crate::events::McpSettingsChanged;
 use crate::{McpAction, McpSettings, Origin, endpoint};
 
@@ -40,6 +41,17 @@ pub async fn log(
             ]
         }),
     );
+
+    Ok(())
+}
+
+/// Delete the log's entries past the time it keeps them. Scheduled daily by the package.
+#[command("mcp-access:prune")]
+pub async fn prune(console: &mut Console) -> laravel::Result<()> {
+    let keep_for = laravel::resolve::<LogKeeping>().await?.keep_for;
+    let deleted = crate::prune(laravel::now().timestamp().checked_sub(keep_for)?).await?;
+    tracing::info!(deleted, "the MCP log deleted the entries older than it keeps");
+    console.success(format!("Deleted {deleted} old entries."));
 
     Ok(())
 }

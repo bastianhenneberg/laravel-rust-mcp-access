@@ -177,17 +177,17 @@ Without either, the token pages and the settings answer `404` to everyone.
 
 ## 6. Switch it on
 
-The endpoint answers while the feature flag `mcp-access` is on, and it is from the start. Switched off, the endpoint answers `404`, as a path that doesn't exist, and no tool answers; tokens are kept and work again once it is back on:
+The endpoint answers while the feature flag `mcp-access` is on, and it is from the start. Switched off, MCP is gone: the endpoint, the token pages and the settings answer `404`, as a path that doesn't exist, `menu()` lists nothing, and the log records nothing. What is stored stays: tokens, log and areas are all there again once it is back on:
 
 ```rust,ignore
 laravel::feature::deactivate(laravel_rust_mcp_access::endpoint).await?;
 ```
 
-`laravel mcp-access:disable` and `laravel mcp-access:enable` do the same, and so does the settings page. The pages for looking after tokens and the settings are not behind the switch: tokens can still be revoked while MCP is off, and MCP switched on again.
+`laravel mcp-access:disable` and `laravel mcp-access:enable` do the same, and so does the settings page, which is gone itself once it switched MCP off: switch it on again in the console or on your application's page for its modules. A token is revoked while MCP is off on the API tokens' page.
 
 Apart from the switch, the settings keep each area on, to reading only, or off (`McpSettings`, stored under `mcp-access_areas`). Switching MCP off and on again leaves them as they were. A state this version can't read, such as one a newer version or a hand wrote, switches its area off, and states stored as anything but a map, switched off as a flag, not stored as JSON or deleted switch every area off, with a warning in the log, until the settings are saved. States not stored as JSON or deleted are replaced by `"unreadable"` on the first read, which keeps every area off; the others stay as they are. Only where no states were ever stored is every area on. `mcp-access_areas_stored` notes that some were, set by the first read through `McpSettings` (the settings page, issuing a token, any MCP request), also for states an earlier version stored. Until then, states that break or are deleted count as never stored and open every area: an application that reads only `feature::all()`, as for its shared features, stores the states without the note.
 
-`laravel_rust_mcp_access::menu()` lists the package's pages you mounted, for your menu, with their label key, link and flag. Show each to whoever passes the guard you mounted it behind.
+`laravel_rust_mcp_access::menu().await?` lists the package's pages you mounted, for your menu, with their label key, link and flag, and none while MCP is off. Show the token pages to whom `may_oversee` lets in, and the settings to whom `may_switch` does.
 
 ## Pages
 
@@ -265,11 +265,13 @@ Check the same policy as the page's handler before reading the arguments, then r
 
 The effect is what a call does: `Effect::Reads`, `Creates` (something new on every call, such as a record or a mail), `Updates` (sets something to what the arguments say) or `Deletes`. Tokens without `mcp:write` see only tools that read, every call of the others is logged, and clients learn from it whether a tool is read-only, may overwrite or remove something, and may be called twice safely (`readOnlyHint`, `destructiveHint`, `idempotentHint`), so they ask the user only when it matters. Every tool says `openWorldHint: false`: it works on the application's own data, not on an open world such as a web search.
 
+A tool another package brings, such as an audit log's, is there only while that package is switched on: its `is_switched_on` says so, and while it says no the tool is missing from `tools/list` and a call answers as for a tool that doesn't exist. Your own tools are there by default.
+
 `call` also gets the request the call came in, as `McpRequest`, with the API token it came with (`token()`). Its `extract::<T>()` gives what a handler would get as a parameter of type `T`, such as `Passwords<User>` to send a link.
 
 ## The log
 
-A tool that does more than read runs in a transaction together with its entry in `mcp_actions` (`McpAction`), and a call that fails is logged after the rollback. The entry keeps only the arguments the tool's schema declares, without secrets, after Rails' `filter_parameters` and the OWASP Logging Cheat Sheet. A field is secret, whatever the case, when its name contains `passw`, `passphrase`, `secret`, `token`, `crypt`, `credential`, `authorization`, `bearer`, `cookie` or `certificate`; when one of its words is `pwd`, `apikey`, `otp`, `totp`, `pin`, `jwt`, `salt`, `ssn`, `cvv`, `cvc`, `sid`, `dsn` or `mnemonic`; when it ends in the word `key` or `code` (`api_key`, `privateKey`, `recovery_codes`), but not after a word such as `primary`, `sort`, `zip` or `status`; or when it names a session (`session`, `session_id`, but not `session_count`). Its texts and numbers become `[removed]`, nested ones included, while `true`, `false` and `null` stay, so a switch such as `password_reset` still shows. Long texts are shortened and anything above 4 KB is replaced by its size. Call `prune(before)` from a scheduled task to delete the entries made before `before`; one made exactly then stays.
+A tool that does more than read runs in a transaction together with its entry in `mcp_actions` (`McpAction`), and a call that fails is logged after the rollback. The entry keeps only the arguments the tool's schema declares, without secrets, after Rails' `filter_parameters` and the OWASP Logging Cheat Sheet. A field is secret, whatever the case, when its name contains `passw`, `passphrase`, `secret`, `token`, `crypt`, `credential`, `authorization`, `bearer`, `cookie` or `certificate`; when one of its words is `pwd`, `apikey`, `otp`, `totp`, `pin`, `jwt`, `salt`, `ssn`, `cvv`, `cvc`, `sid`, `dsn` or `mnemonic`; when it ends in the word `key` or `code` (`api_key`, `privateKey`, `recovery_codes`), but not after a word such as `primary`, `sort`, `zip` or `status`; or when it names a session (`session`, `session_id`, but not `session_count`). Its texts and numbers become `[removed]`, nested ones included, while `true`, `false` and `null` stay, so a switch such as `password_reset` still shows. Long texts are shortened and anything above 4 KB is replaced by its size. The package keeps entries for 365 days and deletes older ones every day at 03:41 UTC with `mcp-access:prune`, which it schedules itself, on one runner: set `.keep_log_for(90.days())` and `.prune_daily_at("02:15")` on the provider for others. `prune(before)` deletes the entries made before `before`; one made exactly then stays.
 
 A change a person makes in the browser to a holder who works only through tokens belongs in the same log, so that it tells the whole story of that holder: `record_from_browser(&me, &holder, "service_accounts_update", arguments)` writes an entry made by `me`. Where an entry came from is its `origin()`: `Origin::Token` with the token's id and name, or `Origin::Browser` with who made it; `Origin::Unrecorded` is a change in the browser that 0.1 logged without who made it. Each is kept in columns of its own, and the table refuses an entry with both, or with only part of either, so no argument of a tool can pass for either.
 
@@ -350,6 +352,7 @@ are issued and revoked, also when the overview revokes one or all of a holder's.
 | --- | --- |
 | `laravel mcp-access:log [--limit <n>]` | Shows the latest entries of the log. |
 | `laravel mcp-access:enable` / `laravel mcp-access:disable` | Switches MCP on or off. |
+| `laravel mcp-access:prune` | Deletes the log's entries past the time it keeps them; scheduled daily by the package. |
 | `laravel mcp-access:ui` | Writes the pages into `resources/js` (with `ui`). |
 
 Tokens are issued, listed and revoked with the API tokens' commands, such as `laravel api-tokens:issue <user> Laptop --ability notes --ability mcp:write`. A token issued there reaches no more than its user may grant, like one issued on a page.
@@ -431,6 +434,11 @@ Raise the version to `0.4`, with laravel-rust-api-tokens `0.4`. The compiler sho
 3. Take your guards out from in front of `admin_routes` and `settings_routes`: they bring `Authenticate` and those
    checks with them. Whoever they turn away gets `404` instead of your guard's `403`; without an administration, every
    page of theirs answers `404`.
+4. Switched off, MCP is gone: the token pages and the settings answer `404` too, instead of staying open to revoke and to
+   switch on again. Switch it on in the console (`mcp-access:enable`) or on your page for modules.
+5. `menu()` is async and returns a `Result`: `menu().await?`. It lists nothing while MCP is off.
+6. Take your schedule line for `prune` out: the package prunes its log itself, after 365 days unless
+   `keep_log_for` says otherwise.
 
 ## Upgrading from 0.1
 

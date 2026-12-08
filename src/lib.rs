@@ -40,7 +40,6 @@ use std::sync::Arc;
 
 use laravel::auth::Authenticate;
 use laravel::container::{Container, Registrar};
-use laravel::feature::RequireFeature;
 use laravel::foundation::ServiceProvider;
 use laravel::http::middleware::LimitBody;
 use laravel::prelude::*;
@@ -61,7 +60,7 @@ pub use token::{
     AREA_CLOSED, AREAS_REQUIRED, CONNECTED_WITHIN_MINUTES, ListedToken, NewToken, WRITE_CLOSED, access_of,
     is_connected, issue, last_clients_of, reaches,
 };
-pub use tool::{ARGUMENTS_UNREADABLE, Called, Effect, McpRequest, Tool, Tools, arguments, schema};
+pub use tool::{ARGUMENTS_UNREADABLE, Called, Effect, McpRequest, SwitchedOn, Tool, Tools, arguments, schema};
 #[cfg(feature = "ui")]
 pub use ui::assert_ui_current;
 
@@ -89,6 +88,7 @@ pub struct McpAccessServiceProvider<U: McpHolder + 'static> {
     secrets: SecretFields,
     administration: oversight::Administration,
     authorization_server: resource::AuthorizationServer,
+    log_keeping: audit::LogKeeping,
     user: PhantomData<fn() -> U>,
 }
 
@@ -101,6 +101,7 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
             secrets: SecretFields::default(),
             administration: oversight::Administration::nobody(),
             authorization_server: resource::AuthorizationServer::default(),
+            log_keeping: audit::LogKeeping::default(),
             user: PhantomData,
         }
     }
@@ -135,6 +136,22 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
         self
     }
 
+    /// Keep the log's entries for `age`; 365 days unless set. The package deletes older ones every day, with
+    /// `mcp-access:prune`, which it schedules on one runner.
+    #[must_use]
+    pub fn keep_log_for(mut self, age: impl Into<laravel::time::ExactDuration>) -> Self {
+        self.log_keeping.keep_for = *age.into();
+        self
+    }
+
+    /// Prune the log every day at `time`, `HH:MM` in UTC; 03:41 unless set. An invalid time keeps the application
+    /// from starting.
+    #[must_use]
+    pub fn prune_daily_at(mut self, time: impl Into<String>) -> Self {
+        self.log_keeping.prune_at = time.into();
+        self
+    }
+
     /// Whether the application's areas and tools make sense, checked when it boots: no two areas or tools of one name.
     fn check(&self) -> laravel::Result<()> {
         if let Some(name) = Areas::of::<U::Area>().duplicate() {
@@ -161,6 +178,7 @@ impl<U: McpHolder + 'static> std::fmt::Debug for McpAccessServiceProvider<U> {
             .field("secrets", &self.secrets)
             .field("administration", &self.administration)
             .field("authorization_server", &self.authorization_server)
+            .field("log_keeping", &self.log_keeping)
             .finish()
     }
 }
@@ -175,6 +193,11 @@ impl<U: McpHolder + 'static> ServiceProvider for McpAccessServiceProvider<U> {
         app.instance(self.secrets.clone());
         app.instance(self.administration.clone());
         app.instance(self.authorization_server.clone());
+        app.instance(self.log_keeping.clone());
+        app.schedule()
+            .command("mcp-access:prune")
+            .daily_at(&self.log_keeping.prune_at)
+            .on_one_runner();
     }
 
     fn boot(&self, _app: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
@@ -194,14 +217,14 @@ impl<U: McpHolder + 'static> ServiceProvider for McpAccessServiceProvider<U> {
 pub fn routes<U: McpHolder + 'static>(route: &mut Router) {
     route
         .post("/mcp", server::serve::<U>)
-        .middleware(RequireFeature::new(endpoint).otherwise(async || StatusCode::NOT_FOUND))
+        .middleware(switch::while_switched_on())
         .middleware(LimitBody::bytes(256 * 1024));
     route
         .get(
             "/.well-known/oauth-protected-resource/mcp",
             resource::metadata::<U::Area>,
         )
-        .middleware(RequireFeature::new(endpoint).otherwise(async || StatusCode::NOT_FOUND));
+        .middleware(switch::while_switched_on());
 }
 
 /// The pages for whoever looks after MCP: everyone's tokens at `/mcp/tokens`, and the log at `/mcp/actions`.
@@ -209,7 +232,8 @@ pub fn routes<U: McpHolder + 'static>(route: &mut Router) {
 /// They also revoke one token, or all of a holder's. Who may open them, what each person sees there and what they
 /// may revoke, the application answers through [`McpAdministration`]: the routes bring the framework's
 /// `Authenticate` and a check of [`may_oversee`](McpAdministration::may_oversee) with them, and answer `404` to
-/// whoever it turns away. Without an administration they answer `404` to everyone.
+/// whoever it turns away. Without an administration they answer `404` to everyone, and so they do while MCP is
+/// [switched off](endpoint).
 ///
 /// Mount them among the application's web routes, under the prefix you choose; they answer JSON to a client that
 /// asks for it, and without the `ui` feature to every client.
@@ -221,6 +245,7 @@ pub fn routes<U: McpHolder + 'static>(route: &mut Router) {
 /// ```
 pub fn admin_routes(route: &mut Router) {
     route
+        .middleware(switch::while_switched_on())
         .middleware(Authenticate)
         .middleware(oversight::MayOversee)
         .group(|route| {
@@ -235,7 +260,8 @@ pub fn admin_routes(route: &mut Router) {
 ///
 /// Who may, the application answers through [`McpAdministration::may_switch`]: the routes bring the framework's
 /// `Authenticate` and that check with them, and answer `404` to whoever it turns away. Without an administration they
-/// answer `404` to everyone.
+/// answer `404` to everyone, and so they do while MCP is [switched off](endpoint): switch it on again with
+/// `mcp-access:enable` or the application's page for its modules.
 ///
 /// Mount it among the application's web routes, under the prefix you choose; it answers JSON to a client that asks
 /// for it, and without the `ui` feature to every client.
@@ -247,6 +273,7 @@ pub fn admin_routes(route: &mut Router) {
 /// ```
 pub fn settings_routes(route: &mut Router) {
     route
+        .middleware(switch::while_switched_on())
         .middleware(Authenticate)
         .middleware(oversight::MaySwitch)
         .group(|route| {

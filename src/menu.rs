@@ -1,6 +1,6 @@
 //! The package's pages for the application's menu, as data: where they show up is the application's decision.
 
-use laravel::feature::Feature as _;
+use laravel::feature::{self, Feature as _};
 use laravel::prelude::*;
 use serde::Serialize;
 
@@ -14,16 +14,22 @@ pub struct MenuItem {
     /// Where it is, as the application mounted [`admin_routes`](crate::admin_routes) or
     /// [`settings_routes`](crate::settings_routes).
     pub href: String,
-    /// The stored name of the flag that switches MCP, `mcp-access`: [`endpoint`](crate::endpoint). The pages answer
-    /// while it is off, so tokens can still be looked after and MCP switched on again.
+    /// The stored name of the flag that switches MCP, `mcp-access`: [`endpoint`](crate::endpoint).
     pub flag: &'static str,
 }
 
-/// The pages of the package the application mounted, in menu order. Who may open them is the application's to check,
-/// with the guards it mounted [`admin_routes`](crate::admin_routes) and [`settings_routes`](crate::settings_routes)
-/// behind.
-#[must_use]
-pub fn menu() -> Vec<MenuItem> {
+/// The pages of the package the application mounted, in menu order.
+///
+/// None while MCP is [switched off](crate::endpoint): its pages answer `404` then. Who may open them is the
+/// application's to answer, through [`McpAdministration`](crate::McpAdministration).
+///
+/// # Errors
+///
+/// When the switch can't be read.
+pub async fn menu() -> laravel::Result<Vec<MenuItem>> {
+    if !feature::active(endpoint).await? {
+        return Ok(Vec::new());
+    }
     let pages = [
         (
             "mcp-access.overview.tokens_title",
@@ -36,7 +42,7 @@ pub fn menu() -> Vec<MenuItem> {
         ("mcp-access.settings.title", route!(crate::administration::show)),
     ];
 
-    pages
+    Ok(pages
         .into_iter()
         .filter_map(|(label, href)| {
             Some(MenuItem {
@@ -45,5 +51,5 @@ pub fn menu() -> Vec<MenuItem> {
                 flag: endpoint::NAME,
             })
         })
-        .collect()
+        .collect())
 }

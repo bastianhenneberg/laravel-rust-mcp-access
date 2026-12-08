@@ -176,17 +176,17 @@ Ohne eines von beiden antworten die Token-Seiten und die Einstellungen allen mit
 
 ## 6. Einschalten
 
-Der Endpunkt antwortet, solange das Feature-Flag `mcp-access` an ist, und das ist es von Anfang an. Schaltest du es aus, antwortet der Endpunkt mit `404`, als gäbe es den Pfad nicht, und kein Werkzeug antwortet; die Tokens bleiben und wirken wieder, sobald es wieder an ist:
+Der Endpunkt antwortet, solange das Feature-Flag `mcp-access` an ist, und das ist es von Anfang an. Schaltest du es aus, ist MCP weg: Endpunkt, Token-Seiten und Einstellungen antworten mit `404`, als gäbe es den Pfad nicht, `menu()` liefert nichts, und das Protokoll zeichnet nichts auf. Was gespeichert ist, bleibt: Tokens, Protokoll und Bereiche sind alle wieder da, sobald es wieder an ist:
 
 ```rust,ignore
 laravel::feature::deactivate(laravel_rust_mcp_access::endpoint).await?;
 ```
 
-`laravel mcp-access:disable` und `laravel mcp-access:enable` tun dasselbe, ebenso die Einstellungsseite. Die Seiten zur Token-Verwaltung und die Einstellungen liegen nicht hinter dem Schalter: Tokens lassen sich auch bei ausgeschaltetem MCP widerrufen, und MCP lässt sich wieder einschalten.
+`laravel mcp-access:disable` und `laravel mcp-access:enable` tun dasselbe, ebenso die Einstellungsseite, die selbst weg ist, sobald sie MCP ausgeschaltet hat: Schalte es in der Konsole oder auf der Modulseite deiner Anwendung wieder ein. Ein Token widerrufst du bei ausgeschaltetem MCP auf der Seite der API-Tokens.
 
 Neben dem Schalter halten die Einstellungen jeden Bereich an, nur lesend oder aus (`McpSettings`, gespeichert unter `mcp-access_areas`). Aus- und wieder Einschalten lässt sie, wie sie waren. Ein Zustand, den diese Version nicht lesen kann, etwa von einer neueren Version oder von Hand geschrieben, schaltet seinen Bereich aus, und Zustände, die nicht als Zuordnung, als ausgeschaltetes Flag, nicht als JSON oder gar nicht mehr gespeichert sind, schalten jeden Bereich aus, mit einer Warnung im Log, bis die Einstellungen gespeichert werden. Zustände, die nicht als JSON oder gar nicht mehr gespeichert sind, ersetzt das erste Lesen durch `"unreadable"`, das jeden Bereich aus hält; die anderen bleiben, wie sie sind. Nur wo nie Zustände gespeichert wurden, ist jeder Bereich an. `mcp-access_areas_stored` hält fest, dass welche gespeichert wurden, gesetzt beim ersten Lesen über `McpSettings` (Einstellungsseite, Ausgeben eines Tokens, jede MCP-Anfrage), auch für Zustände einer früheren Version. Bis dahin gelten Zustände, die kaputtgehen oder gelöscht werden, als nie gespeichert, und jeder Bereich ist an: Eine Anwendung, die nur `feature::all()` liest, etwa für ihre geteilten Features, speichert die Zustände ohne diesen Vermerk.
 
-`laravel_rust_mcp_access::menu()` liefert die Seiten des Pakets, die du eingehängt hast, für dein Menü, mit Textschlüssel, Link und Flag. Zeige jede jedem, der die Prüfung besteht, hinter die du sie gehängt hast.
+`laravel_rust_mcp_access::menu().await?` liefert die Seiten des Pakets, die du eingehängt hast, für dein Menü, mit Textschlüssel, Link und Flag, und keine, solange MCP aus ist. Zeige die Token-Seiten dem, den `may_oversee` einlässt, und die Einstellungen dem, den `may_switch` einlässt.
 
 ## Seiten
 
@@ -264,11 +264,13 @@ Prüfe dieselbe Policy wie der Handler der Seite, bevor du die Argumente liest, 
 
 Die Wirkung sagt, was ein Aufruf tut: `Effect::Reads`, `Creates` (bei jedem Aufruf etwas Neues, etwa einen Datensatz oder eine Mail), `Updates` (setzt etwas auf das, was die Argumente sagen) oder `Deletes`. Tokens ohne `mcp:write` sehen nur lesende Werkzeuge, jeder Aufruf der anderen wird protokolliert, und Clients erfahren daraus, ob ein Werkzeug nur liest, etwas überschreiben oder entfernen kann und ob ein zweiter Aufruf gefahrlos ist (`readOnlyHint`, `destructiveHint`, `idempotentHint`), damit sie den Benutzer nur fragen, wenn es darauf ankommt. Jedes Werkzeug meldet `openWorldHint: false`: Es arbeitet mit den Daten der Anwendung, nicht in einer offenen Welt wie eine Websuche.
 
+Ein Werkzeug, das ein anderes Paket mitbringt, etwa ein Audit-Log, ist nur da, solange dieses Paket eingeschaltet ist: Sein `is_switched_on` sagt es, und solange es nein sagt, fehlt das Werkzeug in `tools/list`, und ein Aufruf antwortet wie bei einem Werkzeug, das es nicht gibt. Deine eigenen Werkzeuge sind von sich aus da.
+
 `call` bekommt auch die Anfrage, mit der der Aufruf kam, als `McpRequest`, mit dem API-Token, mit dem sie kam (`token()`). Sein `extract::<T>()` liefert, was ein Handler als Parameter vom Typ `T` bekäme, etwa `Passwords<User>`, um einen Link zu schicken.
 
 ## Das Protokoll
 
-Ein Werkzeug, das mehr tut als lesen, läuft in einer Transaktion zusammen mit seinem Eintrag in `mcp_actions` (`McpAction`), und ein Aufruf, der scheitert, wird nach dem Rollback protokolliert. Der Eintrag behält nur die Argumente, die das Schema des Werkzeugs deklariert, ohne Geheimnisse, nach Rails' `filter_parameters` und dem OWASP Logging Cheat Sheet. Ein Feld ist geheim, gleich in welcher Schreibung, wenn sein Name `passw`, `passphrase`, `secret`, `token`, `crypt`, `credential`, `authorization`, `bearer`, `cookie` oder `certificate` enthält; wenn eines seiner Wörter `pwd`, `apikey`, `otp`, `totp`, `pin`, `jwt`, `salt`, `ssn`, `cvv`, `cvc`, `sid`, `dsn` oder `mnemonic` ist; wenn es auf das Wort `key` oder `code` endet (`api_key`, `privateKey`, `recovery_codes`), aber nicht nach einem Wort wie `primary`, `sort`, `zip` oder `status`; oder wenn es eine Sitzung nennt (`session`, `session_id`, aber nicht `session_count`). Seine Texte und Zahlen werden zu `[removed]`, auch verschachtelte, während `true`, `false` und `null` bleiben, damit ein Schalter wie `password_reset` noch zu sehen ist. Lange Texte werden gekürzt, alles über 4 KB durch seine Größe ersetzt. Rufe `prune(before)` aus einer geplanten Aufgabe auf, um die Einträge vor `before` zu löschen; einer von genau dann bleibt.
+Ein Werkzeug, das mehr tut als lesen, läuft in einer Transaktion zusammen mit seinem Eintrag in `mcp_actions` (`McpAction`), und ein Aufruf, der scheitert, wird nach dem Rollback protokolliert. Der Eintrag behält nur die Argumente, die das Schema des Werkzeugs deklariert, ohne Geheimnisse, nach Rails' `filter_parameters` und dem OWASP Logging Cheat Sheet. Ein Feld ist geheim, gleich in welcher Schreibung, wenn sein Name `passw`, `passphrase`, `secret`, `token`, `crypt`, `credential`, `authorization`, `bearer`, `cookie` oder `certificate` enthält; wenn eines seiner Wörter `pwd`, `apikey`, `otp`, `totp`, `pin`, `jwt`, `salt`, `ssn`, `cvv`, `cvc`, `sid`, `dsn` oder `mnemonic` ist; wenn es auf das Wort `key` oder `code` endet (`api_key`, `privateKey`, `recovery_codes`), aber nicht nach einem Wort wie `primary`, `sort`, `zip` oder `status`; oder wenn es eine Sitzung nennt (`session`, `session_id`, aber nicht `session_count`). Seine Texte und Zahlen werden zu `[removed]`, auch verschachtelte, während `true`, `false` und `null` bleiben, damit ein Schalter wie `password_reset` noch zu sehen ist. Lange Texte werden gekürzt, alles über 4 KB durch seine Größe ersetzt. Das Paket hält Einträge 365 Tage und löscht ältere jeden Tag um 03:41 UTC mit `mcp-access:prune`, das es selbst einplant, auf einem Runner: Setze `.keep_log_for(90.days())` und `.prune_daily_at("02:15")` am Provider für andere Werte. `prune(before)` löscht die Einträge vor `before`; einer von genau dann bleibt.
 
 Eine Änderung, die ein Mensch im Browser an einem Inhaber vornimmt, der nur über Tokens arbeitet, gehört ins selbe Protokoll, damit es die ganze Geschichte dieses Inhabers erzählt: `record_from_browser(&me, &holder, "service_accounts_update", arguments)` schreibt einen Eintrag, den `me` gemacht hat. Woher ein Eintrag kommt, sagt sein `origin()`: `Origin::Token` mit ID und Namen des Tokens oder `Origin::Browser` mit dem, der ihn gemacht hat; `Origin::Unrecorded` ist eine Änderung im Browser, die 0.1 ohne ihren Urheber protokolliert hat. Beides steht in eigenen Spalten, und die Tabelle lehnt einen Eintrag mit beidem oder nur einem Teil von einem ab, sodass kein Argument eines Werkzeugs sich für eines davon ausgeben kann.
 
@@ -350,6 +352,7 @@ meldet, wann sie ausgestellt und widerrufen werden, auch wenn die Übersicht ein
 | --- | --- |
 | `laravel mcp-access:log [--limit <n>]` | Zeigt die letzten Einträge des Protokolls. |
 | `laravel mcp-access:enable` / `laravel mcp-access:disable` | Schaltet MCP an oder aus. |
+| `laravel mcp-access:prune` | Löscht die Einträge des Protokolls, die älter sind, als es sie hält; das Paket plant ihn täglich ein. |
 | `laravel mcp-access:ui` | Schreibt die Seiten nach `resources/js` (mit `ui`). |
 
 Tokens stellen die Befehle der API-Tokens aus, listen und widerrufen sie, etwa `laravel api-tokens:issue <benutzer> Laptop --ability notes --ability mcp:write`. Ein Token von dort erreicht nicht mehr, als sein Benutzer vergeben darf, wie eines von einer Seite.
@@ -431,6 +434,11 @@ Hebe die Version auf `0.4`, mit laravel-rust-api-tokens `0.4`. Der Compiler zeig
 3. Nimm deine Prüfungen vor `admin_routes` und `settings_routes` heraus: Sie bringen `Authenticate` und diese Prüfungen
    mit. Wen sie abweisen, bekommt `404` statt der `403` deiner Prüfung; ohne Verwaltung antworten alle ihre Seiten
    `404`.
+4. Ausgeschaltet ist MCP weg: Auch die Token-Seiten und die Einstellungen antworten `404`, statt zum Widerrufen und
+   Wiedereinschalten offen zu bleiben. Schalte es in der Konsole (`mcp-access:enable`) oder auf deiner Modulseite ein.
+5. `menu()` ist async und liefert ein `Result`: `menu().await?`. Solange MCP aus ist, liefert es nichts.
+6. Nimm deine Zeile im Zeitplan für `prune` heraus: Das Paket räumt sein Protokoll selbst auf, nach 365 Tagen, wenn
+   `keep_log_for` nichts anderes sagt.
 
 ## Von 0.1 aktualisieren
 

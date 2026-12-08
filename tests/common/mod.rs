@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
 use laravel_rust_mcp_access::{
     Access, Asking, Called, Described, Effect, Holder, HolderIds, McpAccessServiceProvider, McpAdministration, McpArea,
-    McpHolder, McpRequest, NewToken, Notice, Tool, Visible, WRITE, issue, schema,
+    McpHolder, McpRequest, NewToken, Notice, SwitchedOn, Tool, Visible, WRITE, issue, schema,
 };
 use serde_json::{Map, Value};
 
@@ -308,6 +308,16 @@ impl Tool<User> for ShowRequest {
     fn call<'a>(&'a self, _: &'a User, _: Value, request: &'a McpRequest) -> Called<'a> {
         Box::pin(async move { Ok(json!({ "request": format!("{request:?}") })) })
     }
+
+    fn is_switched_on(&self) -> SwitchedOn<'_> {
+        Box::pin(laravel::feature::active(request_shown))
+    }
+}
+
+/// The switch of a package that brings [`ShowRequest`], as another package's tool would have.
+#[laravel::feature::flag(name = "request-shown")]
+pub fn request_shown() -> bool {
+    true
 }
 
 #[cfg(feature = "ui")]

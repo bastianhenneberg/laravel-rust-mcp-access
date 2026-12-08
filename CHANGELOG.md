@@ -42,7 +42,24 @@ one let everyone signed in switch MCP for the whole installation; now it can't m
    route.prefix("/super-admin").group(laravel_rust_mcp_access::settings_routes);
    ```
 
+4. Call `menu().await?` where you called `menu()`.
+5. Take your scheduled task for `prune` out: the package prunes its log itself. Set `.keep_log_for(...)` and
+   `.prune_daily_at("HH:MM")` on the provider where 365 days and 03:41 UTC don't suit you.
+
+### Added
+
+- `mcp-access:prune`, which deletes the log's entries past the time it keeps them. The provider schedules it daily on
+  one runner, at 03:41 UTC after 365 days unless `prune_daily_at` and `keep_log_for` say otherwise.
+- `Tool::is_switched_on`, for a tool another package brings: while it says no, the tool is missing from `tools/list`
+  and a call answers as for a tool that doesn't exist. There by default.
+
 ### Changed
+
+- **Switched off, MCP is gone.** The token pages and the settings answer `404` too, where they stayed open to revoke
+  tokens and to switch MCP on again; `menu()` lists nothing, and `record_from_browser` writes nothing. Tokens, the log
+  and the areas stay, and are all there again once MCP is on. Switch it on with `mcp-access:enable` or the
+  application's page for its modules.
+- `menu()` is async and returns a `Result`, as it reads the switch.
 
 - `McpAdministration` has two more methods without a default: `may_oversee`, asked before every route of
   `admin_routes` reads its input, and `may_switch`, asked before `settings_routes` does. `OwnTokens` answers yes to
@@ -55,7 +72,7 @@ one let everyone signed in switch MCP for the whole installation; now it can't m
 ### Semver
 
 A minor release: `McpAdministration` has new required methods, the pages answer `404` where an application's guard
-answered `403`, and laravel-rust-api-tokens, whose types this package's public API uses, moves to 0.4.
+answered `403` and while MCP is off, `menu()` is async, and laravel-rust-api-tokens, whose types this package's public API uses, moves to 0.4.
 
 ## 0.3.0 – 2026-12-07
 

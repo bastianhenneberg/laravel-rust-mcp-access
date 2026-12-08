@@ -250,8 +250,9 @@ async fn a_switch_nobody_can_read_closes_its_area(app: Application) -> laravel::
 }
 
 #[laravel::test(app = common::create)]
-fn the_menu_names_the_pages_where_they_are_mounted(_app: Application) {
-    let items: Vec<(&str, String)> = menu().into_iter().map(|item| (item.label, item.href)).collect();
+async fn the_menu_names_the_pages_where_they_are_mounted(_app: Application) -> laravel::Result<()> {
+    let menu = menu().await?;
+    let items: Vec<(&str, String)> = menu.iter().map(|item| (item.label, item.href.clone())).collect();
 
     assert_eq!(items.len(), 3);
     assert_eq!(items[0].0, "mcp-access.overview.tokens_title");
@@ -260,7 +261,9 @@ fn the_menu_names_the_pages_where_they_are_mounted(_app: Application) {
     assert!(items[1].1.ends_with("/oversight/mcp/actions"), "{}", items[1].1);
     assert_eq!(items[2].0, "mcp-access.settings.title");
     assert!(items[2].1.ends_with("/admin/mcp/settings"), "{}", items[2].1);
-    assert!(menu().iter().all(|item| item.flag == "mcp-access"));
+    assert!(menu.iter().all(|item| item.flag == "mcp-access"));
+
+    Ok(())
 }
 
 async fn listed_tools(app: &Application, token: &str) -> Vec<String> {

@@ -15,6 +15,9 @@ use crate::area::McpHolder;
 /// What [`Tool::call`] returns: the tool's result as JSON, which the client gets as text and as structured content.
 pub type Called<'a> = Pin<Box<dyn Future<Output = laravel::Result<Value>> + Send + 'a>>;
 
+/// What [`Tool::is_switched_on`] returns.
+pub type SwitchedOn<'a> = Pin<Box<dyn Future<Output = laravel::Result<bool>> + Send + 'a>>;
+
 /// Something an MCP client may do as its user, such as listing users.
 ///
 /// Each tool belongs to one of the application's [areas](crate::McpArea); a token sees it only while it reaches that
@@ -46,6 +49,13 @@ pub trait Tool<U: McpHolder>: Send + Sync + 'static {
 
     /// Does it as `user`, with the request the call came in.
     fn call<'a>(&'a self, user: &'a U, arguments: Value, request: &'a McpRequest) -> Called<'a>;
+
+    /// Whether it is there right now, such as while the package that brings it is switched on. Asked once a request;
+    /// while it says no, the tool is missing from the list and a call answers as for a tool that doesn't exist. There
+    /// by default: this is no right, which [`McpHolder::may_reach`] and the token's abilities answer.
+    fn is_switched_on(&self) -> SwitchedOn<'_> {
+        Box::pin(std::future::ready(Ok(true)))
+    }
 }
 
 /// What a [`Tool`] does when called, which clients read as its `readOnlyHint`, `destructiveHint` and

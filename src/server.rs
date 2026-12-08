@@ -95,11 +95,20 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
         }
     }
 
+    let tools = laravel::resolve::<Tools<U>>().await?;
+    let mut switched_off = Vec::new();
+    for tool in tools.iter() {
+        if !tool.is_switched_on().await? {
+            switched_off.push(tool.name());
+        }
+    }
+
     let session = Session {
         user,
         reached,
+        switched_off,
         settings: McpSettings::current().await?,
-        tools: laravel::resolve::<Tools<U>>().await?,
+        tools,
         secrets: laravel::resolve::<SecretFields>().await?,
         request: McpRequest::new(parts, token),
     };
@@ -111,6 +120,8 @@ struct Session<U: McpHolder + 'static> {
     user: U,
     /// The areas the token reaches, whether switched on or not.
     reached: Vec<U::Area>,
+    /// The tools that aren't there right now, by name.
+    switched_off: Vec<&'static str>,
     settings: McpSettings,
     tools: Inject<Tools<U>>,
     secrets: Inject<SecretFields>,
@@ -184,6 +195,7 @@ impl<U: McpHolder + 'static> Session<U> {
 
         self.tools
             .iter()
+            .filter(|tool| !self.switched_off.contains(&tool.name()))
             .filter(|tool| {
                 reached
                     .iter()

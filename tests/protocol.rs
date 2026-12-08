@@ -11,7 +11,7 @@ use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::{ApiToken, HasApiTokens};
 use laravel_rust_mcp_access::{
     ARGUMENTS_UNREADABLE, Access, AreaState, ListedToken, McpAction, McpSettings, Origin, Outcome, WRITE, is_connected,
-    prune, reaches, record_from_browser,
+    reaches, record_from_browser,
 };
 use serde_json::Value;
 
@@ -271,9 +271,7 @@ async fn switched_off_the_endpoint_is_missing_before_anyone_signs_in(app: Applic
 }
 
 #[laravel::test(app = common::create)]
-async fn switched_off_no_tool_answers_tokens_are_still_revoked_and_the_areas_stay(
-    app: Application,
-) -> laravel::Result<()> {
+async fn switched_off_mcp_is_gone_records_nothing_and_comes_back_as_it_was(app: Application) -> laravel::Result<()> {
     let mut boss = User::named("Boss").await?;
     update!(boss { is_admin: true }).await?;
     let token = boss.token(&[Area::Notes, Area::Admin], Access::ReadWrite).await?;
@@ -283,28 +281,66 @@ async fn switched_off_no_tool_answers_tokens_are_still_revoked_and_the_areas_sta
         .with_state(Area::Admin, AreaState::Off)
         .save()
         .await?;
-
-    feature::deactivate(laravel_rust_mcp_access::endpoint).await?;
-    rpc(&app, &token, "tools/list", json!({})).await.assert_not_found();
     rpc(&app, &token, "tools/call", json!({ "name": "notes_list" }))
         .await
-        .assert_not_found();
+        .assert_ok();
+    let logged = McpAction::query().count().await?;
     let spare_id = ApiToken::query()
         .order_by(ApiToken::id.desc())
         .first()
         .await?
         .or_abort(404)?
         .id;
+
+    feature::deactivate(laravel_rust_mcp_access::endpoint).await?;
+    rpc(&app, &token, "tools/list", json!({})).await.assert_not_found();
+    rpc(&app, &token, "tools/call", json!({ "name": "notes_list" }))
+        .await
+        .assert_not_found();
+    for page in ["/oversight/mcp/tokens", "/oversight/mcp/actions", "/admin/mcp/settings"] {
+        app.get(page)
+            .header("accept", "application/json")
+            .acting_as(&boss)
+            .await
+            .assert_not_found();
+    }
     app.delete(format!("/oversight/mcp/tokens/{spare_id}"))
         .header("accept", "application/json")
         .acting_as(&boss)
         .await
-        .assert_no_content();
-    assert!(ApiToken::find(spare_id).await?.is_none());
+        .assert_not_found();
+    assert_eq!(laravel_rust_mcp_access::menu().await?, Vec::new());
+    laravel_rust_mcp_access::record_from_browser(&boss, &boss, "service_account_created", json!({})).await?;
+    assert_eq!(McpAction::query().count().await?, logged);
 
     feature::activate(laravel_rust_mcp_access::endpoint).await?;
     assert_eq!(listed(&app, &token).await, ["notes_list", "notes_add"]);
-    rpc(&app, &spare, "tools/list", json!({})).await.assert_unauthorized();
+    rpc(&app, &spare, "ping", json!({})).await.assert_ok();
+    assert_eq!(McpAction::query().count().await?, logged);
+    assert_eq!(laravel_rust_mcp_access::menu().await?.len(), 3);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_tool_switched_off_by_its_package_is_not_there(app: Application) -> laravel::Result<()> {
+    let mut boss = User::named("Boss").await?;
+    update!(boss { is_admin: true }).await?;
+    let token = boss.token(&[Area::Notes, Area::Admin], Access::ReadWrite).await?;
+
+    feature::deactivate(common::request_shown).await?;
+    assert_eq!(
+        listed(&app, &token).await,
+        ["notes_list", "notes_add", "admin_users_count"]
+    );
+    rpc(&app, &token, "tools/call", json!({ "name": "admin_request_shown" }))
+        .await
+        .assert_json(json!({ "error": { "code": -32602, "message": "Unknown tool: admin_request_shown" } }));
+
+    feature::activate(common::request_shown).await?;
+    rpc(&app, &token, "tools/call", json!({ "name": "admin_request_shown" }))
+        .await
+        .assert_ok();
 
     Ok(())
 }
@@ -1184,8 +1220,35 @@ async fn a_holders_tokens_share_one_limit_and_others_keep_their_own(app: Applica
     Ok(())
 }
 
+fn keeping_thirty_days() -> Application {
+    common::configure_with(|mcp| mcp.keep_log_for(30.days()).prune_daily_at("04:10")).create()
+}
+
+/// The package's pruning in the schedule, as `schedule:list --json` shows it.
+async fn scheduled_pruning(app: &Application) -> laravel::Result<Option<Value>> {
+    let listed = app.command("schedule:list --json").await;
+    listed.assert_successful();
+    let tasks: Vec<Value> = serde_json::from_str(listed.output().trim())?;
+
+    Ok(tasks.into_iter().find(|task| {
+        task["command"]
+            .as_str()
+            .is_some_and(|command| command.ends_with(" mcp-access:prune"))
+    }))
+}
+
 #[laravel::test(app = common::create)]
-async fn pruning_deletes_only_older_entries(app: Application) -> laravel::Result<()> {
+async fn the_package_prunes_its_log_every_day_on_one_runner(app: Application) -> laravel::Result<()> {
+    let pruning = scheduled_pruning(&app).await?.unwrap();
+
+    assert_eq!(pruning["expression"], "41 3 * * *");
+    assert_eq!(pruning["on_one_server"], true);
+
+    Ok(())
+}
+
+#[laravel::test(app = keeping_thirty_days)]
+async fn the_log_is_pruned_at_the_time_and_after_the_age_the_application_set(app: Application) -> laravel::Result<()> {
     let token = User::named("Ada")
         .await?
         .token(&[Area::Notes], Access::ReadWrite)
@@ -1194,12 +1257,13 @@ async fn pruning_deletes_only_older_entries(app: Application) -> laravel::Result
     call(&app, &token, "notes_add", json!({ "body": "Eggs" })).await;
     let mut old = McpAction::query().order_by(McpAction::id.asc()).first_or_fail().await?;
     update!(old {
-        created_at: laravel::now().minus(400.days()).timestamp()
+        created_at: laravel::now().minus(31.days()).timestamp()
     })
     .await?;
 
-    assert_eq!(prune(laravel::now().minus(365.days()).timestamp()).await?, 1);
+    app.command("mcp-access:prune").await.assert_successful();
     assert_eq!(McpAction::query().count().await?, 1);
+    assert_eq!(scheduled_pruning(&app).await?.unwrap()["expression"], "10 4 * * *");
 
     Ok(())
 }
