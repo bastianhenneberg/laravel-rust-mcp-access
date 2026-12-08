@@ -177,7 +177,7 @@ Without either, the token pages and the settings answer `404` to everyone.
 
 ## 6. Switch it on
 
-The endpoint answers while the feature flag `mcp-access` is on, and it is from the start. Switched off, MCP is gone: the endpoint, the token pages and the settings answer `404`, as a path that doesn't exist, `menu()` lists nothing, and the log records nothing. What is stored stays: tokens, log and areas are all there again once it is back on:
+The endpoint answers while the feature flag `mcp-access` is on, and it is from the start. Switched off, MCP is gone: the endpoint and the token pages answer `404`, as a path that doesn't exist, `menu()` lists only the settings, which stay to switch it on again, and the log records nothing. What is stored stays: tokens, log and areas are all there again once it is back on:
 
 ```rust,ignore
 laravel::feature::deactivate(laravel_rust_mcp_access::endpoint).await?;
@@ -187,7 +187,7 @@ laravel::feature::deactivate(laravel_rust_mcp_access::endpoint).await?;
 
 Apart from the switch, the settings keep each area on, to reading only, or off (`McpSettings`, stored under `mcp-access_areas`). Switching MCP off and on again leaves them as they were. A state this version can't read, such as one a newer version or a hand wrote, switches its area off, and states stored as anything but a map, switched off as a flag, not stored as JSON or deleted switch every area off, with a warning in the log, until the settings are saved. States not stored as JSON or deleted are replaced by `"unreadable"` on the first read, which keeps every area off; the others stay as they are. Only where no states were ever stored is every area on. `mcp-access_areas_stored` notes that some were, set by the first read through `McpSettings` (the settings page, issuing a token, any MCP request), also for states an earlier version stored. Until then, states that break or are deleted count as never stored and open every area: an application that reads only `feature::all()`, as for its shared features, stores the states without the note.
 
-`laravel_rust_mcp_access::menu().await?` lists the package's pages you mounted, for your menu, with their label key, link and flag, and none while MCP is off. Show the token pages to whom `may_oversee` lets in, and the settings to whom `may_switch` does.
+`laravel_rust_mcp_access::menu().await?` lists the package's pages you mounted, for your menu, with their label key, link and flag, and only the settings while MCP is off. Show the token pages to whom `may_oversee` lets in, and the settings to whom `may_switch` does.
 
 ## Pages
 
@@ -434,9 +434,9 @@ Raise the version to `0.4`, with laravel-rust-api-tokens `0.4`. The compiler sho
 3. Take your guards out from in front of `admin_routes` and `settings_routes`: they bring `Authenticate` and those
    checks with them. Whoever they turn away gets `404` instead of your guard's `403`; without an administration, every
    page of theirs answers `404`.
-4. Switched off, MCP is gone: the token pages and the settings answer `404` too, instead of staying open to revoke and to
-   switch on again. Switch it on in the console (`mcp-access:enable`) or on your page for modules.
-5. `menu()` is async and returns a `Result`: `menu().await?`. It lists nothing while MCP is off.
+4. Switched off, MCP is gone: the token pages answer `404` too, instead of staying open to revoke. Only the settings
+   stay, as they are the switch: switch it on there, or in the console (`mcp-access:enable`).
+5. `menu()` is async and returns a `Result`: `menu().await?`. It lists only the settings while MCP is off.
 6. Take your schedule line for `prune` out: the package prunes its log itself, after 365 days unless
    `keep_log_for` says otherwise.
 

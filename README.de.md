@@ -176,7 +176,7 @@ Ohne eines von beiden antworten die Token-Seiten und die Einstellungen allen mit
 
 ## 6. Einschalten
 
-Der Endpunkt antwortet, solange das Feature-Flag `mcp-access` an ist, und das ist es von Anfang an. Schaltest du es aus, ist MCP weg: Endpunkt, Token-Seiten und Einstellungen antworten mit `404`, als gäbe es den Pfad nicht, `menu()` liefert nichts, und das Protokoll zeichnet nichts auf. Was gespeichert ist, bleibt: Tokens, Protokoll und Bereiche sind alle wieder da, sobald es wieder an ist:
+Der Endpunkt antwortet, solange das Feature-Flag `mcp-access` an ist, und das ist es von Anfang an. Schaltest du es aus, ist MCP weg: Endpunkt und Token-Seiten antworten mit `404`, als gäbe es den Pfad nicht, `menu()` liefert nur die Einstellungen, die zum Wiedereinschalten bleiben, und das Protokoll zeichnet nichts auf. Was gespeichert ist, bleibt: Tokens, Protokoll und Bereiche sind alle wieder da, sobald es wieder an ist:
 
 ```rust,ignore
 laravel::feature::deactivate(laravel_rust_mcp_access::endpoint).await?;
@@ -186,7 +186,7 @@ laravel::feature::deactivate(laravel_rust_mcp_access::endpoint).await?;
 
 Neben dem Schalter halten die Einstellungen jeden Bereich an, nur lesend oder aus (`McpSettings`, gespeichert unter `mcp-access_areas`). Aus- und wieder Einschalten lässt sie, wie sie waren. Ein Zustand, den diese Version nicht lesen kann, etwa von einer neueren Version oder von Hand geschrieben, schaltet seinen Bereich aus, und Zustände, die nicht als Zuordnung, als ausgeschaltetes Flag, nicht als JSON oder gar nicht mehr gespeichert sind, schalten jeden Bereich aus, mit einer Warnung im Log, bis die Einstellungen gespeichert werden. Zustände, die nicht als JSON oder gar nicht mehr gespeichert sind, ersetzt das erste Lesen durch `"unreadable"`, das jeden Bereich aus hält; die anderen bleiben, wie sie sind. Nur wo nie Zustände gespeichert wurden, ist jeder Bereich an. `mcp-access_areas_stored` hält fest, dass welche gespeichert wurden, gesetzt beim ersten Lesen über `McpSettings` (Einstellungsseite, Ausgeben eines Tokens, jede MCP-Anfrage), auch für Zustände einer früheren Version. Bis dahin gelten Zustände, die kaputtgehen oder gelöscht werden, als nie gespeichert, und jeder Bereich ist an: Eine Anwendung, die nur `feature::all()` liest, etwa für ihre geteilten Features, speichert die Zustände ohne diesen Vermerk.
 
-`laravel_rust_mcp_access::menu().await?` liefert die Seiten des Pakets, die du eingehängt hast, für dein Menü, mit Textschlüssel, Link und Flag, und keine, solange MCP aus ist. Zeige die Token-Seiten dem, den `may_oversee` einlässt, und die Einstellungen dem, den `may_switch` einlässt.
+`laravel_rust_mcp_access::menu().await?` liefert die Seiten des Pakets, die du eingehängt hast, für dein Menü, mit Textschlüssel, Link und Flag, und nur die Einstellungen, solange MCP aus ist. Zeige die Token-Seiten dem, den `may_oversee` einlässt, und die Einstellungen dem, den `may_switch` einlässt.
 
 ## Seiten
 
@@ -434,9 +434,9 @@ Hebe die Version auf `0.4`, mit laravel-rust-api-tokens `0.4`. Der Compiler zeig
 3. Nimm deine Prüfungen vor `admin_routes` und `settings_routes` heraus: Sie bringen `Authenticate` und diese Prüfungen
    mit. Wen sie abweisen, bekommt `404` statt der `403` deiner Prüfung; ohne Verwaltung antworten alle ihre Seiten
    `404`.
-4. Ausgeschaltet ist MCP weg: Auch die Token-Seiten und die Einstellungen antworten `404`, statt zum Widerrufen und
-   Wiedereinschalten offen zu bleiben. Schalte es in der Konsole (`mcp-access:enable`) oder auf deiner Modulseite ein.
-5. `menu()` ist async und liefert ein `Result`: `menu().await?`. Solange MCP aus ist, liefert es nichts.
+4. Ausgeschaltet ist MCP weg: Auch die Token-Seiten antworten `404`, statt zum Widerrufen offen zu bleiben. Nur die
+   Einstellungen bleiben, denn sie sind der Schalter: Schalte es dort ein oder in der Konsole (`mcp-access:enable`).
+5. `menu()` ist async und liefert ein `Result`: `menu().await?`. Solange MCP aus ist, liefert es nur die Einstellungen.
 6. Nimm deine Zeile im Zeitplan für `prune` heraus: Das Paket räumt sein Protokoll selbst auf, nach 365 Tagen, wenn
    `keep_log_for` nichts anderes sagt.
 

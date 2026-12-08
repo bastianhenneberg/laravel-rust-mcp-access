@@ -6,10 +6,10 @@ use laravel::feature::{RequireFeature, flag};
 ///
 /// Off, MCP is gone: the endpoint of [`routes`](crate::routes) answers `404`, as a path that doesn't exist, before it
 /// says anything about a token; so do the pages of [`admin_routes`](crate::admin_routes), [`menu`](crate::menu) lists
-/// nothing, and the log records nothing, [`record_from_browser`](crate::record_from_browser) included. What is stored
+/// only the settings, and the log records nothing, [`record_from_browser`](crate::record_from_browser) included. What is stored
 /// stays: the tokens, the log and the areas' [states](crate::McpSettings) are all there again once it is back on.
 /// Switch it on the page of [`settings_routes`](crate::settings_routes), which stays for that, with
-/// `mcp-access:enable`, the application's page for its modules, or:
+/// `mcp-access:enable`, or in code:
 ///
 /// ```ignore
 /// use laravel::feature;

@@ -309,7 +309,9 @@ async fn switched_off_mcp_is_gone_records_nothing_and_comes_back_as_it_was(app: 
         .acting_as(&boss)
         .await
         .assert_not_found();
-    assert_eq!(laravel_rust_mcp_access::menu().await?, Vec::new());
+    let menu = laravel_rust_mcp_access::menu().await?;
+    let labels: Vec<&str> = menu.iter().map(|item| item.label).collect();
+    assert_eq!(labels, ["mcp-access.settings.title"]);
     laravel_rust_mcp_access::record_from_browser(&boss, &boss, "service_account_created", json!({})).await?;
     assert_eq!(McpAction::query().count().await?, logged);
 

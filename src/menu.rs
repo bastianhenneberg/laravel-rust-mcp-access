@@ -20,27 +20,30 @@ pub struct MenuItem {
 
 /// The pages of the package the application mounted, in menu order.
 ///
-/// None while MCP is [switched off](crate::endpoint): its pages answer `404` then. Who may open them is the
-/// application's to answer, through [`McpAdministration`](crate::McpAdministration).
+/// While MCP is [switched off](crate::endpoint) only its settings, which stay to switch it on again: the other pages
+/// answer `404` then. Who may open them is the application's to answer, through
+/// [`McpAdministration`](crate::McpAdministration).
 ///
 /// # Errors
 ///
 /// When the switch can't be read.
 pub async fn menu() -> laravel::Result<Vec<MenuItem>> {
-    if !feature::active(endpoint).await? {
-        return Ok(Vec::new());
-    }
-    let pages = [
-        (
-            "mcp-access.overview.tokens_title",
-            route!(crate::oversight::tokens::index),
-        ),
-        (
-            "mcp-access.overview.actions_title",
-            route!(crate::oversight::actions::index),
-        ),
-        ("mcp-access.settings.title", route!(crate::administration::show)),
-    ];
+    let settings = ("mcp-access.settings.title", route!(crate::administration::show));
+    let pages = if feature::active(endpoint).await? {
+        vec![
+            (
+                "mcp-access.overview.tokens_title",
+                route!(crate::oversight::tokens::index),
+            ),
+            (
+                "mcp-access.overview.actions_title",
+                route!(crate::oversight::actions::index),
+            ),
+            settings,
+        ]
+    } else {
+        vec![settings]
+    };
 
     Ok(pages
         .into_iter()

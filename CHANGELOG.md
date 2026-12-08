@@ -56,9 +56,9 @@ one let everyone signed in switch MCP for the whole installation; now it can't m
 ### Changed
 
 - **Switched off, MCP is gone.** The token pages answer `404` too, where they stayed open to revoke tokens; `menu()`
-  lists nothing, and `record_from_browser` writes nothing. Tokens, the log and the areas stay, and are all there again
-  once MCP is on. Only the settings stay, as they are the switch: switch MCP on there, with `mcp-access:enable` or on
-  the application's page for its modules.
+  lists only the settings, and `record_from_browser` writes nothing. Tokens, the log and the areas stay, and are all
+  there again once MCP is on. Only the settings stay, as they are the switch: switch MCP on there, or with
+  `mcp-access:enable`.
 - `menu()` is async and returns a `Result`, as it reads the switch.
 
 - `McpAdministration` has two more methods without a default: `may_oversee`, asked before every route of
