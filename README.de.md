@@ -25,7 +25,7 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 ## Voraussetzungen
 
 - Rust 1.99 oder neuer
-- `laravel-rust` 0.2 mit einem Datenbanktreiber und die Tabelle `features` (`laravel::feature::table!()`), in der die Schalter liegen
+- `laravel-rust` 0.3 mit einem Datenbanktreiber und die Tabelle `features` (`laravel::feature::table!()`), in der die Schalter liegen
 - `laravel-rust-api-tokens` 0.3, eingerichtet wie in seiner README, für denselben Inhaber-Typ
 - `schemars` 1, um das Schema der Argumente deiner Werkzeuge abzuleiten
 - Eine Tabelle `users`, oder was sonst deine Tokens hält. Getestet sind PostgreSQL, MySQL 8.4, MariaDB 11.8 und SQLite.

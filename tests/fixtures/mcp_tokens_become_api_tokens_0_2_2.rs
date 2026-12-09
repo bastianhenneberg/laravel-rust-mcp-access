@@ -1,12 +1,12 @@
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{AnyTransaction, Driver, col};
+use laravel::db::AssertSqlSafe;
+use laravel::db::{Transaction, Driver, col};
 
 // MCP clients sign in with API tokens now. A token of before, `cm_<id>_<secret>`, keeps working as the API token with
 // the same id and the same hash of its secret, marked as issued without a checksum, so that only it may come without
 // one: its areas become its abilities, `mcp:write` unless it only read, and one that never expired works for a year
 // from now, the longest an API token may. A token whose id an API token already has can't move, and is counted in the
 // log...
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("mcp_token_clients", |table| {
             table.id();
@@ -28,7 +28,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
 }
 
 /// The tokens of before as API tokens. The SQL is put together only from this file's own constants.
-async fn move_tokens(tx: &mut AnyTransaction<'_>, sql: &Sql) -> laravel::Result<()> {
+async fn move_tokens(tx: &mut Transaction<'_>, sql: &Sql) -> laravel::Result<()> {
     let never_expired = tx
         .query(
             "SELECT COUNT(*) FROM mcp_tokens m
@@ -102,7 +102,7 @@ async fn move_tokens(tx: &mut AnyTransaction<'_>, sql: &Sql) -> laravel::Result<
 }
 
 /// The log keeps the token's columns for a call through MCP, and who made it for a change in the browser.
-async fn split_origins(tx: &mut AnyTransaction<'_>, sql: &Sql) -> laravel::Result<()> {
+async fn split_origins(tx: &mut Transaction<'_>, sql: &Sql) -> laravel::Result<()> {
     tx.schema()
         .alter("mcp_actions", |table| {
             table.drop_foreign(["token_id"]);

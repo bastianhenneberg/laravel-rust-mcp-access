@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 
 use common::{Area, Overseers, User};
 use laravel::config::database::{ConnectionConfig, Source};
-use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::AssertSqlSafe;
 use laravel::db::{self, DatabaseManager, Driver, Json, values};
 use laravel::model::{create, update};
 use laravel::testing::TestResponse;

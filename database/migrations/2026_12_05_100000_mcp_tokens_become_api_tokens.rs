@@ -1,13 +1,13 @@
 use laravel::db::schema::Blueprint;
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{AnyTransaction, Driver, col};
+use laravel::db::AssertSqlSafe;
+use laravel::db::{Transaction, Driver, col};
 
 // MCP clients sign in with API tokens now. A token of before, `cm_<id>_<secret>`, keeps working as the API token with
 // the same id and the same hash of its secret, marked as issued without a checksum, so that only it may come without
 // one: its areas become its abilities, `mcp:write` unless it only read, and one that never expired works for a year
 // from now, the longest an API token may. A token whose id an API token already has can't move, and is counted in the
 // log...
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     if stopped_at_the_origin_check(tx).await? {
         let driver = tx.driver();
         tx.schema()
@@ -39,7 +39,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
 /// Whether an earlier run of this migration stopped at the log's check. MySQL and MariaDB commit every schema change
 /// at once, and MySQL refused the check this migration asked for up to 0.2.2: such a run left everything before the
 /// check done, and the tokens of before still there. PostgreSQL and SQLite undo a failed migration whole.
-async fn stopped_at_the_origin_check(tx: &mut AnyTransaction<'_>) -> laravel::Result<bool> {
+async fn stopped_at_the_origin_check(tx: &mut Transaction<'_>) -> laravel::Result<bool> {
     Ok(matches!(tx.driver(), Driver::MySql | Driver::MariaDb)
         && tx.schema().has_table("mcp_token_clients").await?
         && !tx.schema().has_column("mcp_actions", "source").await?)
@@ -47,7 +47,7 @@ async fn stopped_at_the_origin_check(tx: &mut AnyTransaction<'_>) -> laravel::Re
 
 /// MySQL and MariaDB kept the log's index on `(user_id, created_at)` when the migration `mcp_holders` dropped
 /// `user_id`, as an index on `created_at` alone, beside the one the log already has.
-async fn drop_shrunk_index(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+async fn drop_shrunk_index(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     const SHRUNK: &str = "mcp_actions_user_id_created_at_index";
     if matches!(tx.driver(), Driver::MySql | Driver::MariaDb) && tx.schema().has_index("mcp_actions", SHRUNK).await? {
         tx.schema()
@@ -59,7 +59,7 @@ async fn drop_shrunk_index(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
 }
 
 /// The tokens of before as API tokens. The SQL is put together only from this file's own constants.
-async fn move_tokens(tx: &mut AnyTransaction<'_>, sql: &Sql) -> laravel::Result<()> {
+async fn move_tokens(tx: &mut Transaction<'_>, sql: &Sql) -> laravel::Result<()> {
     let never_expired = tx
         .query(
             "SELECT COUNT(*) FROM mcp_tokens m
@@ -133,7 +133,7 @@ async fn move_tokens(tx: &mut AnyTransaction<'_>, sql: &Sql) -> laravel::Result<
 }
 
 /// The log keeps the token's columns for a call through MCP, and who made it for a change in the browser.
-async fn split_origins(tx: &mut AnyTransaction<'_>, sql: &Sql) -> laravel::Result<()> {
+async fn split_origins(tx: &mut Transaction<'_>, sql: &Sql) -> laravel::Result<()> {
     tx.schema()
         .alter("mcp_actions", |table| {
             table.drop_foreign(["token_id"]);

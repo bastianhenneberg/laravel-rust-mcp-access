@@ -1,8 +1,8 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // Tokens and log entries belong to a holder of some kind, a user or, later, a service account, rather than to a
 // row of `users`. Without the foreign key nothing deletes a holder's tokens along with it: `revoke_all_of` does...
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .alter("mcp_tokens", |table| {
             table.string("holder_type").length(32).default("user");
