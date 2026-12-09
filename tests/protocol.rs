@@ -1208,6 +1208,15 @@ async fn a_reading_tool_over_1_mib_asks_for_less_and_a_writing_one_answers_in_fu
     assert_eq!(listed.pointer("/result/structuredContent"), None);
     assert!(listed.to_string().len() < 1024, "{listed}");
 
+    // ...while a writing tool has done its work, and answers in full whatever its size.
+    let added = call(&app, &token, "notes_add", json!({ "body": "huge" })).await;
+    assert_eq!(added.pointer("/result/isError"), Some(&json!(false)));
+    let body = added
+        .pointer("/result/structuredContent/body")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    assert!(body.len() > 1024 * 1024, "{}", body.len());
+
     Ok(())
 }
 

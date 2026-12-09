@@ -209,6 +209,7 @@ impl Tool<User> for ListNotes {
 
 /// Adds a note, or fails as its body asks: `hidden` as a record that isn't there, `forbidden` as a policy that
 /// refuses, `busy` as a limit of one a minute, `crowded` as a `429` that doesn't say how long to wait, `boom` as a bug.
+/// A note `huge` answers with its body written out to more than 1 MiB.
 pub struct AddNote;
 
 impl Tool<User> for AddNote {
@@ -251,6 +252,7 @@ impl Tool<User> for AddNote {
                 }
                 "crowded" => return Err(laravel::abort(429)),
                 "boom" => return Err(std::io::Error::other("boom").into()),
+                "huge" => return Ok(json!({ "id": note.id, "body": "huge ".repeat(220 * 1024) })),
                 _ => {}
             }
 

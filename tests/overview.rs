@@ -232,6 +232,9 @@ async fn a_holder_that_is_no_holder_is_not_found(app: Application) -> laravel::R
         "/oversight/mcp/holders/user/abc/tokens".to_owned(),
         format!("/oversight/mcp/holders/robot/{}/tokens", ada.id),
         format!("/oversight/mcp/holders/user/{}/tokens", ada.id + 1000),
+        // A kind is no holder's when it holds the `:` that ends it in `<kind>:<id>`...
+        format!("/oversight/mcp/holders/us:er/{}/tokens", ada.id),
+        format!("/oversight/mcp/holders/user:{}/{}/tokens", ada.id, ada.id),
     ] {
         app.delete(path)
             .header("accept", "application/json")

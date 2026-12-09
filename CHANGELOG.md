@@ -15,6 +15,8 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 2. Its migrations take the framework's renamed `Transaction` and run unchanged, under the names they had, so
    `laravel migrate` runs none of them again.
 3. If the application translates the notices (`translate`), add `mcp-access.too_large` to each language.
+4. With `ui`, run `laravel mcp-access:ui` after raising the version: `assert_ui_current` fails until the pages carry
+   the new version.
 
 ### Added
 
