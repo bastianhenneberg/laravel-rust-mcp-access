@@ -1221,6 +1221,30 @@ async fn a_reading_tool_over_1_mib_asks_for_less_and_a_writing_one_answers_in_fu
 }
 
 #[laravel::test(app = common::create)]
+async fn a_reading_tool_answers_up_to_exactly_1_mib(app: Application) -> laravel::Result<()> {
+    for (name, body, answered) in [("Ada", "1 MiB", true), ("Bea", "1 MiB and a byte", false)] {
+        let user = User::named(name).await?;
+        let token = user.token(&[Area::Notes], Access::ReadWrite).await?;
+        create!(Note {
+            user_id: user.id,
+            body: body
+        })
+        .await?;
+
+        let listed = call(&app, &token, "notes_list", json!({})).await;
+
+        let structured = listed.pointer("/result/structuredContent");
+        assert_eq!(structured.is_some(), answered, "{body}");
+        if let Some(structured) = structured {
+            assert_eq!(serde_json::to_string(structured)?.len(), 1024 * 1024);
+        }
+        assert_eq!(listed.pointer("/result/isError"), Some(&json!(!answered)), "{body}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn a_tool_that_has_to_wait_tells_for_how_long(app: Application) -> laravel::Result<()> {
     let token = User::named("Ada")
         .await?

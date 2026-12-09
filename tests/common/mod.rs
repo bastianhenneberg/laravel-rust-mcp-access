@@ -169,7 +169,8 @@ pub enum Color {
     Blue,
 }
 
-/// The user's notes; a note `huge` as one of more than 1 MiB.
+/// The user's notes; a note `huge` as one of more than 1 MiB, and one `1 MiB` or `1 MiB and a byte` so that the
+/// answer, `{"notes":["…"]}`, is that long as JSON.
 pub struct ListNotes;
 
 impl Tool<User> for ListNotes {
@@ -199,6 +200,8 @@ impl Tool<User> for ListNotes {
 
             let bodies = notes.into_iter().map(|note| match note.body.as_str() {
                 "huge" => "huge ".repeat(220 * 1024),
+                "1 MiB" => "x".repeat(1024 * 1024 - r#"{"notes":[""]}"#.len()),
+                "1 MiB and a byte" => "x".repeat(1024 * 1024 + 1 - r#"{"notes":[""]}"#.len()),
                 _ => note.body,
             });
 
