@@ -263,6 +263,8 @@ fn input_schema(&self) -> serde_json::Map<String, Value> {
 
 Check the same policy as the page's handler before reading the arguments, then read them with `arguments::<T>()`, which applies `T`'s rules as a form would (rules that need a request, such as `current_password`, don't run): a field left out gets its rule's message, such as "The enabled field is required.", and a value its rules let through but its type can't take gets `ARGUMENTS_UNREADABLE` under that field. Errors become the client's answer: `404` as "not found", `403` as a missing permission, `429` from `laravel::rate_limit` as how long to wait, in the text and as `structuredContent.retryAfter`, `InvalidInput` as the messages by field, anything else as an internal error, which is reported and not shown.
 
+A tool that reads answers at most 1 MiB, as JSON. A larger answer stays with the server, which logs a warning with the tool's name, and the client gets `mcp-access.too_large` in its place, which asks for less, such as with a filter or a smaller page: a model would fill its context with it. Give a tool that may list much a page or a filter. A tool that writes answers in full, since what it did is done.
+
 The effect is what a call does: `Effect::Reads`, `Creates` (something new on every call, such as a record or a mail), `Updates` (sets something to what the arguments say) or `Deletes`. Tokens without `mcp:write` see only tools that read, every call of the others is logged, and clients learn from it whether a tool is read-only, may overwrite or remove something, and may be called twice safely (`readOnlyHint`, `destructiveHint`, `idempotentHint`), so they ask the user only when it matters. Every tool says `openWorldHint: false`: it works on the application's own data, not on an open world such as a web search.
 
 A tool another package brings, such as an audit log's, is there only while that package is switched on: its `is_switched_on` says so, and while it says no the tool is missing from `tools/list` and a call answers as for a tool that doesn't exist. Your own tools are there by default.
@@ -422,6 +424,10 @@ Timestamps are `string`, as serde sends them; a logged call's `arguments` are an
 ## Updating
 
 After `cargo update`, run `laravel mcp-access:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do.
+
+## Upgrading from 0.4
+
+Upgrade the application to laravel-rust 0.3 first, as its `docs/upgrade.md` describes, and raise this dependency to `0.5`, with laravel-rust-api-tokens `0.5`, in the same step. If your application translates the notices, add `mcp-access.too_large` to each language.
 
 ## Upgrading from 0.3
 

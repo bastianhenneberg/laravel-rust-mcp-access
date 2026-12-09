@@ -12,8 +12,15 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 
 1. Upgrade the application to laravel-rust 0.3 first, as its `docs/upgrade.md` describes, and raise this dependency
    to `0.5` in the same step: the earlier releases of this package need laravel-rust 0.2.
-2. Nothing changes in how you use the package. Its migrations take the framework's renamed `Transaction`
-   and run unchanged, under the names they had, so `laravel migrate` runs none of them again.
+2. Its migrations take the framework's renamed `Transaction` and run unchanged, under the names they had, so
+   `laravel migrate` runs none of them again.
+3. If the application translates the notices (`translate`), add `mcp-access.too_large` to each language.
+
+### Added
+
+- A tool that reads answers at most 1 MiB, as JSON. A larger answer is left out with a warning in the log, and the
+  client gets `Notice::TooLarge` (`mcp-access.too_large`), which asks for less, such as with a filter or a smaller
+  page. A tool that writes still answers in full.
 
 ### Changed
 

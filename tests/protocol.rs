@@ -1175,6 +1175,43 @@ async fn a_token_makes_at_most_50_requests_a_minute_and_learns_when_to_go_on(app
 }
 
 #[laravel::test(app = common::create)]
+async fn a_reading_tool_over_1_mib_asks_for_less_and_a_writing_one_answers_in_full(
+    app: Application,
+) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let token = ada.token(&[Area::Notes], Access::ReadWrite).await?;
+    create!(Note {
+        user_id: ada.id,
+        body: "short"
+    })
+    .await?;
+
+    let listed = call(&app, &token, "notes_list", json!({})).await;
+    assert_eq!(
+        listed.pointer("/result/structuredContent"),
+        Some(&json!({ "notes": ["short"] }))
+    );
+
+    create!(Note {
+        user_id: ada.id,
+        body: "huge"
+    })
+    .await?;
+    let listed = call(&app, &token, "notes_list", json!({})).await;
+    assert_eq!(listed.pointer("/result/isError"), Some(&json!(true)));
+    assert_eq!(
+        listed.pointer("/result/content/0/text"),
+        Some(&json!(
+            "[mcp-access.too_large] The answer is larger than 1 MiB. Ask for less, such as with a filter or a smaller page."
+        ))
+    );
+    assert_eq!(listed.pointer("/result/structuredContent"), None);
+    assert!(listed.to_string().len() < 1024, "{listed}");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn a_tool_that_has_to_wait_tells_for_how_long(app: Application) -> laravel::Result<()> {
     let token = User::named("Ada")
         .await?

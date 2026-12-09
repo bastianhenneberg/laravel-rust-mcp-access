@@ -19,6 +19,8 @@ pub enum Notice {
     },
     /// Anything else went wrong, which is reported and not shown.
     Failed,
+    /// A reading tool's answer is over 1 MiB: the client is asked for less, such as with a filter or a smaller page.
+    TooLarge,
 }
 
 impl Notice {
@@ -29,6 +31,7 @@ impl Notice {
         Notice::TooManyAttempts,
         Notice::TryAgainIn { seconds: 1 },
         Notice::Failed,
+        Notice::TooLarge,
     ];
 
     /// The key to translate it under, such as `mcp-access.not_found`.
@@ -40,6 +43,7 @@ impl Notice {
             Notice::TooManyAttempts => "mcp-access.too_many_attempts",
             Notice::TryAgainIn { .. } => "mcp-access.try_again_in",
             Notice::Failed => "mcp-access.failed",
+            Notice::TooLarge => "mcp-access.too_large",
         }
     }
 
@@ -62,6 +66,9 @@ impl Notice {
             Notice::TryAgainIn { seconds: 1 } => "Too many attempts. Try again in 1 second.".to_owned(),
             Notice::TryAgainIn { seconds } => format!("Too many attempts. Try again in {seconds} seconds."),
             Notice::Failed => "Something went wrong.".to_owned(),
+            Notice::TooLarge => {
+                "The answer is larger than 1 MiB. Ask for less, such as with a filter or a smaller page.".to_owned()
+            }
         }
     }
 

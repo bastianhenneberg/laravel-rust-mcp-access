@@ -169,6 +169,7 @@ pub enum Color {
     Blue,
 }
 
+/// The user's notes; a note `huge` as one of more than 1 MiB.
 pub struct ListNotes;
 
 impl Tool<User> for ListNotes {
@@ -196,7 +197,12 @@ impl Tool<User> for ListNotes {
         Box::pin(async move {
             let notes = Note::query().filter(Note::user_id.eq(user.id)).get().await?;
 
-            Ok(json!({ "notes": notes.into_iter().map(|note| note.body).collect::<Vec<_>>() }))
+            let bodies = notes.into_iter().map(|note| match note.body.as_str() {
+                "huge" => "huge ".repeat(220 * 1024),
+                _ => note.body,
+            });
+
+            Ok(json!({ "notes": bodies.collect::<Vec<_>>() }))
         })
     }
 }

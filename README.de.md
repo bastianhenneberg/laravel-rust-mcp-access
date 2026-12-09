@@ -262,6 +262,8 @@ fn input_schema(&self) -> serde_json::Map<String, Value> {
 
 Prüfe dieselbe Policy wie der Handler der Seite, bevor du die Argumente liest, und lies sie dann mit `arguments::<T>()`, das die Regeln von `T` anwendet wie ein Formular (Regeln, die eine Anfrage brauchen, etwa `current_password`, laufen nicht): Ein fehlendes Feld bekommt die Meldung seiner Regel, etwa „The enabled field is required.“, und ein Wert, den seine Regeln durchlassen, sein Typ aber nicht nehmen kann, bekommt `ARGUMENTS_UNREADABLE` unter diesem Feld. Fehler werden zur Antwort an den Client: `404` als „nicht gefunden“, `403` als fehlendes Recht, `429` aus `laravel::rate_limit` als die Wartezeit, im Text und als `structuredContent.retryAfter`, `InvalidInput` als Meldungen je Feld, alles andere als interner Fehler, der gemeldet und nicht gezeigt wird.
 
+Ein lesendes Werkzeug antwortet höchstens 1 MiB, als JSON. Eine größere Antwort bleibt beim Server, der eine Warnung mit dem Namen des Werkzeugs schreibt, und der Client bekommt an ihrer Stelle `mcp-access.too_large`, das um weniger bittet, etwa mit einem Filter oder einer kleineren Seite: Ein Modell würde sonst seinen Kontext damit füllen. Gib einem Werkzeug, das viel auflisten kann, eine Seite oder einen Filter. Ein schreibendes Werkzeug antwortet vollständig, weil das, was es getan hat, getan ist.
+
 Die Wirkung sagt, was ein Aufruf tut: `Effect::Reads`, `Creates` (bei jedem Aufruf etwas Neues, etwa einen Datensatz oder eine Mail), `Updates` (setzt etwas auf das, was die Argumente sagen) oder `Deletes`. Tokens ohne `mcp:write` sehen nur lesende Werkzeuge, jeder Aufruf der anderen wird protokolliert, und Clients erfahren daraus, ob ein Werkzeug nur liest, etwas überschreiben oder entfernen kann und ob ein zweiter Aufruf gefahrlos ist (`readOnlyHint`, `destructiveHint`, `idempotentHint`), damit sie den Benutzer nur fragen, wenn es darauf ankommt. Jedes Werkzeug meldet `openWorldHint: false`: Es arbeitet mit den Daten der Anwendung, nicht in einer offenen Welt wie eine Websuche.
 
 Ein Werkzeug, das ein anderes Paket mitbringt, etwa ein Audit-Log, ist nur da, solange dieses Paket eingeschaltet ist: Sein `is_switched_on` sagt es, und solange es nein sagt, fehlt das Werkzeug in `tools/list`, und ein Aufruf antwortet wie bei einem Werkzeug, das es nicht gibt. Deine eigenen Werkzeuge sind von sich aus da.
@@ -422,6 +424,10 @@ Zeitstempel sind `string`, wie serde sie schickt; die `arguments` eines protokol
 ## Aktualisieren
 
 Nach `cargo update` mit `ui` `laravel mcp-access:ui` ausführen, damit die Seiten in `resources/js` zur neuen Version passen; `assert_ui_current` scheitert, bis das geschehen ist.
+
+## Von 0.4 aktualisieren
+
+Aktualisiere die Anwendung zuerst auf laravel-rust 0.3, wie dessen `docs/upgrade.md` es beschreibt, und hebe diese Abhängigkeit im selben Schritt auf `0.5`, mit laravel-rust-api-tokens `0.5`. Übersetzt deine Anwendung die Hinweise, ergänze `mcp-access.too_large` in jeder Sprache.
 
 ## Von 0.3 aktualisieren
 

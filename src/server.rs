@@ -37,6 +37,9 @@ const VERSION_META: &str = "io.modelcontextprotocol/protocolVersion";
 const CLIENT_META: &str = "io.modelcontextprotocol/clientInfo";
 const CAPABILITIES_META: &str = "io.modelcontextprotocol/clientCapabilities";
 const SERVER_META: &str = "io.modelcontextprotocol/serverInfo";
+/// The largest answer of a reading tool, as JSON. A model that gets more fills its context with it; it is told to ask
+/// for less instead.
+const LARGEST_ANSWER: usize = 1024 * 1024;
 
 /// Answers every MCP request at the route [`routes`](crate::routes) gives it.
 pub(crate) async fn serve<U: McpHolder + 'static>(
@@ -232,7 +235,19 @@ impl<U: McpHolder + 'static> Session<U> {
         };
 
         if !tool.effect().writes() {
-            return Ok(self.answer(tool.call(&self.user, arguments, &self.request).await).0);
+            let done = tool.call(&self.user, arguments, &self.request).await;
+            if let Ok(value) = &done
+                && let bytes = json_length(value)
+                && bytes > LARGEST_ANSWER
+            {
+                tracing::warn!(
+                    tool = name,
+                    bytes,
+                    "an MCP tool's answer is over 1 MiB, and the client is asked for less"
+                );
+                return Ok(self.notice(Notice::TooLarge));
+            }
+            return Ok(self.answer(done).0);
         }
 
         let logged = audit::loggable(&tool.input_schema(), &arguments, &self.secrets);
@@ -289,12 +304,13 @@ impl<U: McpHolder + 'static> Session<U> {
         } else {
             Outcome::Denied
         };
-        let text = self.user.translate(notice);
+        (self.notice(notice), outcome)
+    }
 
-        (
-            to_value(&CallToolResult::error(vec![ContentBlock::text(text)])),
-            outcome,
-        )
+    /// The client's answer when the tool's result is left out: `notice` in the user's language.
+    fn notice(&self, notice: Notice) -> Value {
+        let text = self.user.translate(notice);
+        to_value(&CallToolResult::error(vec![ContentBlock::text(text)]))
     }
 }
 
@@ -447,6 +463,27 @@ fn listed(tools: Vec<ListedTool>, stateless: bool) -> ListToolsResult {
         listed.cache_scope = Some(CacheScope::Private);
     }
     listed
+}
+
+/// How long `value` is as JSON, without writing it down.
+fn json_length(value: &Value) -> usize {
+    struct Counted(usize);
+
+    impl std::io::Write for Counted {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 += buf.len();
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut counted = Counted(0);
+    // Writing JSON values into a counter can't fail...
+    let _ = serde_json::to_writer(&mut counted, value);
+    counted.0
 }
 
 fn called(value: Value) -> CallToolResult {
