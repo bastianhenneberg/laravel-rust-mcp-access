@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use laravel_rust_api_tokens::ApiToken;
+use laravel_rust_support::{REMOVED, SecretNames};
 
 use crate::area::McpHolder;
 use crate::oversight::Holder;
@@ -189,88 +190,20 @@ pub async fn prune(before: Timestamp) -> laravel::Result<u64> {
         .await
 }
 
-/// Parts of a field's name that mark it as a secret wherever they appear, compared without regard to case. After
-/// Rails' `filter_parameters` and the OWASP Logging Cheat Sheet's data to exclude: passwords, keys, tokens,
-/// credentials and certificates.
-const SECRET_PARTS: [&str; 10] = [
-    "passw",
-    "passphrase",
-    "secret",
-    "token",
-    "crypt",
-    "credential",
-    "authorization",
-    "bearer",
-    "cookie",
-    "certificate",
-];
-
-/// Words that mark a field as a secret only as a whole word of its name, so that `pinned` or `assault` stay readable.
-const SECRET_WORDS: [&str; 13] = [
-    "pwd", "apikey", "otp", "totp", "pin", "jwt", "salt", "ssn", "cvv", "cvc", "sid", "dsn", "mnemonic",
-];
-
-/// Last words that mark a field as a secret, as in `api_key`, `privateKey` or `recovery_codes`, unless the word before
-/// is one of [`NOT_SECRET_BEFORE`].
-const SECRET_LAST_WORDS: [&str; 4] = ["key", "keys", "code", "codes"];
-
-/// Words before a last word of [`SECRET_LAST_WORDS`] that name something nobody keeps secret, such as `primary_key`
-/// or `zip_code`.
-const NOT_SECRET_BEFORE: [&str; 17] = [
-    "primary",
-    "foreign",
-    "sort",
-    "cache",
-    "idempotency",
-    "partition",
-    "zip",
-    "postal",
-    "country",
-    "status",
-    "error",
-    "language",
-    "currency",
-    "area",
-    "response",
-    "exit",
-    "color",
-];
-
 /// Names of fields an application keeps out of the MCP log besides the ones every application does.
 ///
 /// They match parts of a field's name without regard to case, as Rails' `filter_parameters` does, and are given to
 /// [`McpAccessServiceProvider::secret_fields`](crate::McpAccessServiceProvider::secret_fields).
 #[derive(Clone, Debug, Default)]
-pub struct SecretFields(Vec<String>);
+pub struct SecretFields(SecretNames);
 
 impl SecretFields {
     pub(crate) fn new(names: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        Self(names.into_iter().map(|name| name.into().to_lowercase()).collect())
+        Self(SecretNames::default().also(names))
     }
 
     fn hide(&self, name: &str) -> bool {
-        let lower = name.to_lowercase();
-        if SECRET_PARTS.iter().any(|part| lower.contains(part)) || self.0.iter().any(|part| lower.contains(part)) {
-            return true;
-        }
-
-        let words: Vec<String> = words(name).collect();
-        if words.iter().any(|word| SECRET_WORDS.contains(&word.as_str())) {
-            return true;
-        }
-        // A session is secret by its id, as `session` or `session_id`, while `session_count` only counts them...
-        let (last, before) = match words.as_slice() {
-            [.., before, last] => (last.as_str(), Some(before.as_str())),
-            [last] => (last.as_str(), None),
-            [] => return false,
-        };
-        match (before, last) {
-            (_, "session") | (Some("session"), "id" | "key") => true,
-            (before, last) if SECRET_LAST_WORDS.contains(&last) => {
-                !before.is_some_and(|before| NOT_SECRET_BEFORE.contains(&before))
-            }
-            _ => false,
-        }
+        self.0.is_secret(name)
     }
 }
 
@@ -303,32 +236,11 @@ pub(crate) fn loggable(schema: &serde_json::Map<String, Value>, arguments: &Valu
     kept
 }
 
-/// The words of a field's name, in lower case: split at anything but letters and digits, and where a capital follows
-/// a small letter, as in `oneTimeCode`.
-fn words(name: &str) -> impl Iterator<Item = String> {
-    let mut words: Vec<String> = Vec::new();
-    let mut current = String::new();
-    let mut previous_lower = false;
-    for character in name.chars() {
-        let starts_word = !character.is_alphanumeric() || (character.is_uppercase() && previous_lower);
-        if starts_word && !current.is_empty() {
-            words.push(std::mem::take(&mut current));
-        }
-        if character.is_alphanumeric() {
-            current.extend(character.to_lowercase());
-        }
-        previous_lower = character.is_lowercase();
-    }
-    words.push(current);
-
-    words.into_iter().filter(|word| !word.is_empty())
-}
-
 // Within a secret, only `true`, `false` and `null` stay: a switch such as `password_reset` is never secret itself, and
 // the log should still tell whether it went on or off...
 fn shortened(value: &Value, secret: bool, secrets: &SecretFields) -> Value {
     match value {
-        Value::String(_) | Value::Number(_) if secret => Value::String("[removed]".to_owned()),
+        Value::String(_) | Value::Number(_) if secret => Value::String(REMOVED.to_owned()),
         Value::Object(fields) => Value::Object(
             fields
                 .iter()
@@ -397,7 +309,7 @@ mod tests {
             "password": {}, "API_KEY": {}, "password_reset": {}, "keyboard": {}, "login": {}, "user": {},
             "apikey": {}, "oneTimeCode": {}, "otp": {}, "pin": {}, "pinned": {}, "credentials": {}, "cookie": {},
             "session_id": {}, "country": {}, "passwd": {}, "pwd": {}, "passphrase": {}, "bearer": {}, "jwt": {},
-            "cvv": {}, "ssn": {}, "session": {},
+            "cvv": {}, "ssn": {}, "session": {}, "session_count": {}, "signature": {}, "private_key_pem": {},
         } })
         .as_object()
         .cloned()
@@ -429,6 +341,9 @@ mod tests {
                 "cvv": 123,
                 "ssn": "f",
                 "session": "g",
+                "session_count": 3,
+                "signature": "h",
+                "private_key_pem": "i",
             }),
             &SecretFields::default(),
         );
@@ -459,6 +374,9 @@ mod tests {
                 "cvv": "[removed]",
                 "ssn": "[removed]",
                 "session": "[removed]",
+                "session_count": "[removed]",
+                "signature": "[removed]",
+                "private_key_pem": "[removed]",
             })
         );
     }
@@ -466,7 +384,6 @@ mod tests {
     #[test]
     fn names_that_only_look_like_a_secret_stay_readable() {
         let names = [
-            "session_count",
             "zip_code",
             "postal_code",
             "countryCode",

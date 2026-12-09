@@ -55,6 +55,10 @@ serde_path_to_error = "0.1"
 # Unicode's general categories (Apache-2.0), to refuse invisible format characters in names a client
 # reports; std has no general category lookup.
 unicode-general-category = "1.1"
+# What the Laravel for Rust packages share (MIT, laravel-rust-support, with no dependency the framework doesn't bring):
+# which fields of a tool's arguments are secrets, the same list as the audit log, the monitor and the developer
+# tools, and `laravel mcp-access:ui` with `assert_ui_current`.
+laravel-rust-support = "0.1"
 # The framework logs through tracing (MIT) and brings it along: a warning when a stored switch can't be read.
 tracing = "0.1"
 # Writes the TypeScript of the types pages show, only with the `typescript` feature (MIT, the most used Rust-to-TypeScript

@@ -25,6 +25,15 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 ### Changed
 
 - Requires laravel-rust 0.3 and laravel-rust-api-tokens 0.5, the release of the tokens for it.
+- Which fields of a tool's arguments are secrets comes from `laravel-rust-support`, the list the audit log, the
+  monitor and the developer tools share. It keeps out everything the own list did, and more: `signature`, `session`,
+  `sessid`, `api_key` and `private_key` anywhere in a name, so `session_count`, `api_key_id`, `idempotency_key` and
+  `private_key_pem` are now `[removed]` too. `secret_fields(..)` reads `-` and `.` in a name as `_`, as the list does.
+- `laravel mcp-access:ui` and `assert_ui_current` come from the same crate, with the same messages. Where they
+  differ: a file the command can't write, read or remove is an error line and exit code 1, as a missing component
+  is, instead of failing the command; a file where the command needs a folder is named as in the way, instead of
+  failing with "Not a directory"; a package folder that can't be read fails `assert_ui_current`, where it was passed
+  over; a page reached through a symbolic link counts as outdated, as the command won't write through it.
 
 ### Semver
 
