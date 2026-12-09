@@ -350,7 +350,8 @@ pub async fn destroy(token: ApiToken, request: Request) -> laravel::Result<Respo
 /// `404` for a holder the person asking may not learn of, `403` for one whose tokens they may not revoke.
 pub async fn revoke_all(Params((kind, id)): Params<(String, i64)>, request: Request) -> laravel::Result<Response> {
     let administration = laravel::resolve::<Administration>().await?;
-    let holder = revocable(&administration, &request, Holder::new(kind, id)).await?;
+    let holder = Holder::named(&kind, id).or_abort(404)?;
+    let holder = revocable(&administration, &request, holder).await?;
 
     let count = revoke_tokens_held_by(&holder.kind, holder.id).await?;
     administration.0.revoked(&request, &holder, Revoked::All(count)).await?;

@@ -44,6 +44,12 @@ impl Holder {
         Self { kind: kind.into(), id }
     }
 
+    /// The holder of `kind` with `id`, as a URL names it; none when `kind` is empty or holds a control character,
+    /// which no kind does and the database would refuse.
+    pub(crate) fn named(kind: &str, id: i64) -> Option<Self> {
+        (!kind.is_empty() && !kind.chars().any(char::is_control)).then(|| Self::new(kind, id))
+    }
+
     /// The holder `holder` is, with its key as tokens store it.
     ///
     /// # Errors
@@ -78,11 +84,11 @@ impl FromStr for Holder {
         let (kind, id) = text.split_once(':').ok_or(InvalidHolder)?;
         let id = id.parse().map_err(|_not_a_key| InvalidHolder)?;
 
-        Ok(Self::new(kind, id))
+        Self::named(kind, id).ok_or(InvalidHolder)
     }
 }
 
-/// Text that names no holder: it isn't `<kind>:<id>` with a whole number as the id.
+/// Text that names no holder: it isn't `<kind>:<id>` with a kind and a whole number as the id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidHolder;
 

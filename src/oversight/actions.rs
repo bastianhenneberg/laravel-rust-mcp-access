@@ -64,6 +64,13 @@ impl ActionFilter {
         self.holder.as_deref().and_then(|holder| holder.parse().ok())
     }
 
+    /// The tool asked for; none when its name holds a control character, which no tool's does and the database
+    /// would refuse.
+    #[must_use]
+    pub fn tool(&self) -> Option<&str> {
+        self.tool.as_deref().filter(|tool| !tool.chars().any(char::is_control))
+    }
+
     /// The sorting asked for, by default the newest first.
     #[must_use]
     pub fn sorting(&self) -> (ActionSort, Direction) {
@@ -90,8 +97,8 @@ async fn within(visible: Condition, filter: &ActionFilter) -> laravel::Result<Pa
     if let Some(token) = filter.token {
         query = query.filter(McpAction::token_id.eq(token));
     }
-    if let Some(tool) = &filter.tool {
-        query = query.filter(McpAction::tool.eq(tool.clone()));
+    if let Some(tool) = filter.tool() {
+        query = query.filter(McpAction::tool.eq(tool));
     }
     if let Some(outcome) = filter.outcome {
         query = query.filter(McpAction::outcome.eq(outcome));
@@ -266,7 +273,7 @@ pub async fn index(Query(filter): Query<ActionFilter>, request: Request) -> lara
         query: Asked {
             holder: filter.holder(),
             token: filter.token,
-            tool: filter.tool,
+            tool: filter.tool().map(str::to_owned),
             outcome: filter.outcome,
             from: filter.from,
             to: filter.to,

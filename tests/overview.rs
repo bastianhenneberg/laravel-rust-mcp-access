@@ -266,6 +266,60 @@ async fn a_holder_filter_that_names_no_holder_is_dropped_like_every_unreadable_f
     Ok(())
 }
 
+// No holder's kind nor tool's name holds a control character, and the database refuses a NUL: such a filter is
+// dropped as one that doesn't parse, rather than ending in an error...
+#[laravel::test(app = common::create)]
+async fn a_filter_with_a_control_character_is_dropped_like_every_unreadable_filter(
+    app: Application,
+) -> laravel::Result<()> {
+    let olga = admin("Olga").await?;
+    let ada = User::named("Ada").await?;
+    token_of(&ada).await?;
+    logged(&ada, json!({})).await?;
+
+    for holder in [
+        format!("us%00er:{}", ada.id),
+        format!("%07:{}", ada.id),
+        format!(":{}", ada.id),
+    ] {
+        for (list, rows) in [("tokens", "tokens"), ("actions", "actions")] {
+            app.get(format!("/oversight/mcp/{list}?holder={holder}"))
+                .header("accept", "application/json")
+                .acting_as(&olga)
+                .await
+                .assert_ok()
+                .assert_json_count_at(rows, 1)
+                .assert_json_path("query.holder", Value::Null);
+        }
+    }
+    app.get("/oversight/mcp/actions?tool=notes%00list")
+        .header("accept", "application/json")
+        .acting_as(&olga)
+        .await
+        .assert_ok()
+        .assert_json_count_at("actions", 1)
+        .assert_json_path("query.tool", Value::Null);
+
+    let with_control_character = ActionFilter {
+        tool: Some("notes\0list".to_owned()),
+        ..ActionFilter::default()
+    };
+    assert_eq!(
+        actions::list(Visible::Everyone, &with_control_character).await?.total(),
+        1
+    );
+
+    // ...and a holder's kind in the path names nobody.
+    app.delete(format!("/oversight/mcp/holders/us%00er/{}/tokens", ada.id))
+        .header("accept", "application/json")
+        .acting_as(&olga)
+        .await
+        .assert_status(404);
+    assert_eq!(ApiToken::query().count().await?, 1);
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn a_holder_nobody_may_see_or_nobody_is_lists_nothing_and_keeps_the_filter(
     app: Application,
