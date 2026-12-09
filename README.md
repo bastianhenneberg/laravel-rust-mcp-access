@@ -20,7 +20,7 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 - **Tools are your pages.** Each tool does what a page of your application does, through the same code and the same policy; its arguments' schema comes from their type, and what doesn't fit is named field by field.
 - **Everything that changes is logged,** in the same transaction, without passwords, keys and other secrets.
 - **Switches for the installation.** MCP as a whole, and each area on, reading only or off, on the package's settings page, as JSON or in the console.
-- **Everyone's tokens at a glance.** Pages with every token and the log, filtered, sorted and paged by the server, showing each person only the holders your application lets them see.
+- **Everyone's tokens at a glance.** Pages with every token and the log, filtered, sorted and paged by the server, showing each person only the holders your application lets them see. The token page lists every API token of the application, not only those issued for MCP, as `laravel-rust-api-tokens` stores them all alike: whoever looks after MCP sees and revokes the others too.
 
 ## Requirements
 

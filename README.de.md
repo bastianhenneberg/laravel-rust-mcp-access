@@ -20,7 +20,7 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 - **Werkzeuge sind deine Seiten.** Jedes Werkzeug tut, was eine Seite deiner Anwendung tut, mit demselben Code und derselben Policy; das Schema seiner Argumente kommt aus ihrem Typ, und was nicht passt, wird Feld für Feld benannt.
 - **Alles, was sich ändert, steht im Protokoll,** in derselben Transaktion, ohne Passwörter, Schlüssel und andere Geheimnisse.
 - **Schalter für die Installation.** MCP als Ganzes und jeder Bereich an, nur lesen oder aus, auf der Einstellungsseite des Pakets, als JSON oder in der Konsole.
-- **Alle Tokens im Blick.** Seiten mit jedem Token und dem Protokoll, vom Server gefiltert, sortiert und geblättert. Jeder sieht nur die Inhaber, die deine Anwendung ihn sehen lässt.
+- **Alle Tokens im Blick.** Seiten mit jedem Token und dem Protokoll, vom Server gefiltert, sortiert und geblättert. Jeder sieht nur die Inhaber, die deine Anwendung ihn sehen lässt. Die Token-Seite listet jedes API-Token der Anwendung, nicht nur die für MCP ausgestellten, denn `laravel-rust-api-tokens` speichert alle gleich: Wer MCP betreut, sieht und widerruft auch die anderen.
 
 ## Voraussetzungen
 

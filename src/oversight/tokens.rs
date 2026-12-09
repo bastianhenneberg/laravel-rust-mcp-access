@@ -95,6 +95,9 @@ impl TokenFilter {
 /// The tokens `visible` keeps, filtered, sorted and paged as `filter` asks, 25 to a page: what the page lists, for
 /// the application's own uses such as an MCP tool.
 ///
+/// These are all the application's API tokens, not only those issued for MCP: laravel-rust-api-tokens stores them
+/// alike.
+///
 /// # Errors
 ///
 /// When the database fails.
