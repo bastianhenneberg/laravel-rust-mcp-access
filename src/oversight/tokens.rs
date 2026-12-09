@@ -350,7 +350,7 @@ pub async fn destroy(token: ApiToken, request: Request) -> laravel::Result<Respo
 /// `404` for a holder the person asking may not learn of, `403` for one whose tokens they may not revoke.
 pub async fn revoke_all(Params((kind, id)): Params<(String, i64)>, request: Request) -> laravel::Result<Response> {
     let administration = laravel::resolve::<Administration>().await?;
-    let holder = Holder::named(&kind, id).or_abort(404)?;
+    let holder = format!("{kind}:{id}").parse::<Holder>().ok().or_abort(404)?;
     let holder = revocable(&administration, &request, holder).await?;
 
     let count = revoke_tokens_held_by(&holder.kind, holder.id).await?;
@@ -377,20 +377,4 @@ fn back_with_toast(message: &'static str, count: Option<u64>) -> laravel::Result
     )?;
 
     Ok(Redirect::back().into_response())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Holder;
-    use crate::InvalidHolder;
-
-    #[test]
-    fn a_holder_reads_and_writes_as_kind_and_id() {
-        let holder: Holder = "service_account:5".parse().expect("a holder");
-
-        assert_eq!(holder, Holder::new("service_account", 5));
-        assert_eq!(holder.to_string(), "service_account:5");
-        assert_eq!("user".parse::<Holder>(), Err(InvalidHolder));
-        assert_eq!("user:five".parse::<Holder>(), Err(InvalidHolder));
-    }
 }

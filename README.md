@@ -313,6 +313,7 @@ impl McpAdministration for Administration {
 ```
 
 - `visible` says whose tokens and entries a person may learn of: `Everyone`, everyone's `Except` holders a query selects, or `Only` some. The lists, their counts and their filters leave out everyone else.
+- `Holder` is the API tokens' `Holder`, re-exported here: `<kind>:<id>`, the same in every package built on tokens.
 - `describe` names the holders on a page. One it leaves out is left out of the page, and revoking its tokens, or asking for it by id, answers `404`; one it describes with `may_revoke: false` shows without the button, and revoking answers `403`. Whether they may revoke is only asked with `Asking::Revoking`: the log asks `Asking::Names` and needn't pay for it.
 - `may_name_without_tokens`, `kind_label`, `made_by` and `revoked` have defaults: a filter keeps a holder's name only while it holds a token, a holder has no kind next to its name, the log shows who changed something in the browser by their name (`made_by` is asked once for every such person on a page), and nothing happens after revoking.
 

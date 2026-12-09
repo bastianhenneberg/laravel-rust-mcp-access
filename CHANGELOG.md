@@ -25,6 +25,9 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 ### Changed
 
 - Requires laravel-rust 0.3 and laravel-rust-api-tokens 0.5, the release of the tokens for it.
+- `Holder` and `InvalidHolder` are the API tokens' types, which moved there unchanged, re-exported here under the same
+  names: a holder from either package is the same type now. A kind written with a `:` in a revoking URL answers
+  `404`, as no kind holds one.
 - Which fields of a tool's arguments are secrets comes from `laravel-rust-support`, the list the audit log, the
   monitor and the developer tools share. It keeps out everything the own list did, and more: `signature`, `session`,
   `sessid`, `api_key` and `private_key` anywhere in a name, so `session_count`, `api_key_id`, `idempotency_key` and
@@ -37,8 +40,8 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 
 ### Semver
 
-A minor release: the framework's types are part of the public API, and they are those of laravel-rust 0.3. Every
-function of the package and its signature stay.
+A minor release: the framework's types are part of the public API, and they are those of laravel-rust 0.3, and
+`Holder` is now laravel-rust-api-tokens' type. Every function of the package and its signature stay.
 
 ## 0.4.3 – 2026-12-09
 

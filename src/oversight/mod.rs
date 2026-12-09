@@ -13,92 +13,16 @@ use std::collections::HashMap;
 use std::fmt;
 use std::marker::PhantomData;
 use std::pin::Pin;
-use std::str::FromStr;
 use std::sync::Arc;
 
 use laravel::auth::Authenticatable;
 use laravel::db::{self, Condition, col};
 use laravel::http::{Middleware, Next};
 use laravel::prelude::*;
-use serde::Serialize;
 
-use laravel_rust_api_tokens::HasApiTokens;
+pub use laravel_rust_api_tokens::{Holder, InvalidHolder};
 
 use crate::McpHolder;
-
-/// A holder of tokens as the lists and the URL name it, `<kind>:<id>` such as `user:5`: user 5 and service account
-/// 5 are two holders.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
-#[serde(into = "String")]
-pub struct Holder {
-    /// The kind it is stored as, such as [`USER`](laravel_rust_api_tokens::USER).
-    pub kind: String,
-    /// Its key among holders of its kind.
-    pub id: i64,
-}
-
-impl Holder {
-    /// The holder of `kind` with `id`.
-    #[must_use]
-    pub fn new(kind: impl Into<String>, id: i64) -> Self {
-        Self { kind: kind.into(), id }
-    }
-
-    /// The holder of `kind` with `id`, as a URL names it; none when `kind` is empty or holds a control character,
-    /// which no kind does and the database would refuse.
-    pub(crate) fn named(kind: &str, id: i64) -> Option<Self> {
-        (!kind.is_empty() && !kind.chars().any(char::is_control)).then(|| Self::new(kind, id))
-    }
-
-    /// The holder `holder` is, with its key as tokens store it.
-    ///
-    /// # Errors
-    ///
-    /// When its key doesn't fit a signed 64-bit integer, as no token can be stored for it.
-    pub fn of<H: HasApiTokens>(holder: &H) -> laravel::Result<Self> {
-        let id = holder
-            .token_holder_id()
-            .try_into()
-            .map_err(|_too_large| laravel::Error::msg("A token holder's key must fit a signed 64-bit integer."))?;
-
-        Ok(Self::new(holder.holder_kind(), id))
-    }
-}
-
-impl fmt::Display for Holder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}", self.kind, self.id)
-    }
-}
-
-impl From<Holder> for String {
-    fn from(holder: Holder) -> Self {
-        holder.to_string()
-    }
-}
-
-impl FromStr for Holder {
-    type Err = InvalidHolder;
-
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let (kind, id) = text.split_once(':').ok_or(InvalidHolder)?;
-        let id = id.parse().map_err(|_not_a_key| InvalidHolder)?;
-
-        Self::named(kind, id).ok_or(InvalidHolder)
-    }
-}
-
-/// Text that names no holder: it isn't `<kind>:<id>` with a kind and a whole number as the id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidHolder;
-
-impl fmt::Display for InvalidHolder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("A holder is written as <kind>:<id>, such as user:5.")
-    }
-}
-
-impl std::error::Error for InvalidHolder {}
 
 /// Whose tokens and log entries someone may learn of. Everyone else is left out of every list, count and filter, and
 /// asking for them by id answers as if they didn't exist.
