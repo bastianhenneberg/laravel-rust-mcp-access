@@ -1,5 +1,5 @@
 use laravel::db::AssertSqlSafe;
-use laravel::db::{Transaction, Driver, col};
+use laravel::db::{Driver, Transaction, col};
 
 // MCP clients sign in with API tokens now. A token of before, `cm_<id>_<secret>`, keeps working as the API token with
 // the same id and the same hash of its secret, marked as issued without a checksum, so that only it may come without
