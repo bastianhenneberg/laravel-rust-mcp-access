@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.4.2 – 2026-12-09
+
+### Fixed
+
+- A `holder` or `tool` filter of the token list and the log with a control character, such as a NUL, is left out like
+  any other filter that doesn't parse. Before, it reached the database, which refuses a NUL, and the page ended in an
+  internal error.
+
+### Changed
+
+- A holder's kind is neither empty nor holds a control character: `":1"` and `"us\0er:1"` no longer parse as a
+  `Holder`, and `DELETE /mcp/holders/{kind}/{id}/tokens` answers `404` for such a kind before your
+  `McpAdministration` is asked about it.
+
+### Added
+
+- `ActionFilter::tool()`: the tool a filter names, none when its name holds a control character, as `holder()` is for
+  the holder. `list` filters by it.
+
 ## 0.4.1 – 2026-12-08
 
 ### Fixed
