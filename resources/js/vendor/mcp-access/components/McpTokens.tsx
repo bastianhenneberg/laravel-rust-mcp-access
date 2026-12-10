@@ -2,7 +2,6 @@ import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { type ReactNode, useState } from 'react';
 
 import { useTranslation } from '../i18n';
-import { type McpActionEntry } from './McpActions';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -18,11 +17,10 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { type McpActionEntry, type McpToken, type McpTokenAccess } from '@/wayfinder/pages';
 
 import { ConfirmDialog, CopyButton, FormActions, FormSection, PasswordField } from '../frame';
 import { type McpTableColumn, type McpTableFilter, type McpTableProps, useDataTable } from '../ui';
-
-type Access = 'read' | 'read_write';
 
 /** An area a token may be limited to, as the application declares it. */
 export interface Area {
@@ -31,28 +29,6 @@ export interface Area {
     preselected: boolean;
     /** Switched off for now, so no new token may reach it. */
     closed: boolean;
-}
-
-/** A token as `ListedToken` lists it. */
-export interface McpToken {
-    id: number;
-    name: string;
-    areas: Pick<Area, 'name' | 'label'>[];
-    /** Given every ability, so every area its account may reach, also one added later. */
-    every_area?: boolean;
-    access: Access;
-    created_at: string;
-    last_used_at: string | null;
-    /** The client that used it last, as it introduced itself. */
-    last_client: string | null;
-    /** Used within the last ten minutes. */
-    connected: boolean;
-    expires_at: string;
-    expired: boolean;
-    /** Where to revoke it; none for whoever may only look. */
-    revoke: string | null;
-    /** Whose it is, among everyone's tokens, and where to see them. */
-    holder?: { name: string; href: string | null; kind?: string | null };
 }
 
 /** What the page that lets users make tokens hands to `McpTokensSection`. */
@@ -326,7 +302,7 @@ function CreateDialog({ mcp, open, onClose }: { mcp: McpSection; open: boolean; 
     const form = useForm({
         name: '',
         expires_in_days: mcp.lifetimes[0],
-        access: 'read_write' as Access,
+        access: 'read_write' as McpTokenAccess,
         areas: mcp.areas.filter(({ preselected, closed }) => preselected && !closed).map(({ name }) => name),
         current_password: '',
     });

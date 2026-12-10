@@ -27,12 +27,13 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 - Rust 1.99 oder neuer
 - `laravel-rust` 0.3 mit einem Datenbanktreiber und die Tabelle `features` (`laravel::feature::table!()`), in der die Schalter liegen
 - `laravel-rust-api-tokens` 0.5, eingerichtet wie in seiner README, für denselben Inhaber-Typ
+- Mit `ui`: `laravel-rust-wayfinder` 0.3 in der Anwendung, mit seinem `WayfinderServiceProvider`, für die Typen der Seiten
 - `schemars` 1, um das Schema der Argumente deiner Werkzeuge abzuleiten
 - Eine Tabelle `users`, oder was sonst deine Tokens hält. Getestet sind PostgreSQL, MySQL 8.4, MariaDB 11.8 und SQLite.
 
 | Feature | Standard | Was es tut |
 | --- | --- | --- |
-| `ui` | nein | Die Einstellungsseite, mit Inertia gerendert, und `laravel mcp-access:ui`. Ohne es antworten dieselben Routen mit JSON. |
+| `ui` | nein | Die Seiten für Tokens, Protokoll und Einstellungen, mit Inertia gerendert, ihre Props in Rust typisiert für `wayfinder:generate`, und `laravel mcp-access:ui`. Ohne es antworten dieselben Routen mit JSON. Bringt `typescript` mit. |
 | `typescript` | nein | `ts_rs::TS` für die Typen, die Seiten zeigen, etwa `ListedToken`, damit auch eine eigene Seite getypt ist, die sie weiterreicht (siehe [TypeScript](#typescript)). |
 
 ## 1. Installieren
@@ -204,6 +205,8 @@ fn the_pages_of_the_packages_are_current() {
 ```
 
 Solange die Kopie nicht zur Crate passt, scheitert er mit einer Meldung, die die Dateien nennt und mit ``Run `laravel mcp-access:ui`.`` endet.
+
+Die Seiten lesen ihre Props aus `@/wayfinder/pages`, das `laravel wayfinder:generate` aus den Rust-Typen des Pakets schreibt; ihre Namen beginnen mit `Mcp`. Führe es nach `laravel mcp-access:ui` aus, und nach jedem Update.
 
 Die Seiten importieren die Komponenten von shadcn/ui aus `@/components/ui`, wo shadcn sie in jeder Anwendung ablegt, und bringen Seitenkopf, Formularabschnitte und Dialoge selbst mit. Ihre Listen zeichnet die Tabelle deiner Anwendung, damit sie aussehen wie alle deine Listen: Rendere die Seiten und Komponenten des Pakets in `McpAccessUi` und gib ihm deine Tabelle.
 
@@ -424,7 +427,11 @@ Zeitstempel sind `string`, wie serde sie schickt; die `arguments` eines protokol
 
 ## Aktualisieren
 
-Nach `cargo update` mit `ui` `laravel mcp-access:ui` ausführen, damit die Seiten in `resources/js` zur neuen Version passen; `assert_ui_current` scheitert, bis das geschehen ist.
+Nach `cargo update` mit `ui` `laravel mcp-access:ui` ausführen, damit die Seiten in `resources/js` zur neuen Version passen; `assert_ui_current` scheitert, bis das geschehen ist. Danach `laravel wayfinder:generate`, für ihre Props.
+
+## Von 0.5 aktualisieren
+
+Hebe diese Abhängigkeit auf `0.6`. Mit `ui` braucht die Anwendung `laravel-rust-wayfinder` 0.3 mit seinem `WayfinderServiceProvider`, denn die Seiten lesen ihre Props aus `@/wayfinder/pages`: Führe `laravel mcp-access:ui` aus, dann `laravel wayfinder:generate`. Die Komponenten deklarieren `McpToken` und `McpActionEntry` nicht mehr selbst: Importiere sie aus `@/wayfinder/pages`, wo sie jetzt sagen, dass `every_area`, `holder_kind`, `via_browser`, `by` und das `kind` eines Inhabers immer kommen, wie der Server sie schon immer geschickt hat.
 
 ## Von 0.4 aktualisieren
 
@@ -485,7 +492,7 @@ Was die Migration mit jedem Token macht:
 cargo clippy --all-targets --all-features --locked -- -D warnings
 cargo test --all-features --locked             # gegen die Datenbank unter DATABASE_URL: postgres://, mysql://, mariadb:// oder sqlite://
 cargo test --no-default-features --locked      # ohne die Seiten
-MCP_ACCESS_BLESS=1 cargo test --all-features --test typescript   # die TypeScript-Fixture nach einer gewollten Änderung neu schreiben
+MCP_ACCESS_BLESS=1 cargo test --all-features --test typescript --test pages   # die TypeScript-Fixture und die Typen der Seiten nach einer gewollten Änderung neu schreiben
 cargo deny check
 scripts/rust-like-ci.sh                        # die Rust-Jobs der CI mit deren Rust-Versionen, in Docker, mit eigenem PostgreSQL, MySQL, MariaDB und SQLite
 npm ci && npm run types:check && npm run check && npm test   # die Seiten, gegen Platzhalter für shadcn/ui

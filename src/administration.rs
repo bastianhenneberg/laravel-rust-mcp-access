@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 
 #[cfg(feature = "ui")]
-use laravel::inertia::{self, props};
+use laravel::inertia;
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
 use serde::Serialize;
@@ -27,11 +27,30 @@ struct Switches {
     areas: Vec<SwitchedArea>,
 }
 
+/// An area with the state it is switched to.
 #[derive(Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpSwitchedArea"))]
 struct SwitchedArea {
+    /// The name the application declared it with, such as `notes`.
     name: &'static str,
+    /// What the page calls it.
     label: &'static str,
     state: AreaState,
+}
+
+/// The settings page: the switch for the whole installation and the state of each area.
+#[cfg(feature = "ui")]
+#[derive(laravel_rust_wayfinder::Page)]
+#[page("vendor/mcp-access/Settings")]
+struct SettingsPage {
+    /// Whether MCP answers at all.
+    enabled: bool,
+    /// Each area with its state, in the order the application declared them.
+    areas: Vec<SwitchedArea>,
+    /// The states an area may take, in the order the page offers them.
+    states: &'static [AreaState],
+    /// Where `PUT` stores the switches.
+    action: String,
 }
 
 impl Switches {
@@ -81,16 +100,13 @@ pub async fn show(
 
     #[cfg(feature = "ui")]
     if !request.wants_json() {
-        return Ok(inertia::render(
-            "vendor/mcp-access/Settings",
-            props! {
-                enabled => switches.enabled,
-                areas => switches.areas,
-                states => AreaState::ALL,
-                action => route!(update)?,
-            },
-        )
-        .into_response());
+        let page = SettingsPage {
+            enabled: switches.enabled,
+            areas: switches.areas,
+            states: AreaState::ALL,
+            action: route!(update)?,
+        };
+        return Ok(page.render().into_response());
     }
 
     Ok(Json(switches).into_response())

@@ -453,6 +453,8 @@ pub fn configure_without_database(
             ];
             providers.add(tokens);
             providers.add(answer(McpAccessServiceProvider::new(tools)));
+            #[cfg(feature = "ui")]
+            providers.add(laravel_rust_wayfinder::WayfinderServiceProvider::new());
         })
         .with_routing(|routing, _| {
             routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");

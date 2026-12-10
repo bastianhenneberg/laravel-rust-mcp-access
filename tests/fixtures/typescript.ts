@@ -3,9 +3,17 @@ export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in
 /**
  * An entry of the log as a page lists it: who did what with which token, and how it ended.
  */
-export type McpActionEntry = { id: number, created_at: string, holder: string, holder_href: string | null, 
+export type McpActionEntry = { id: number, created_at: string, 
 /**
- * What the holder is, when it isn't a user.
+ * Whose token it was, by the name they had then.
+ */
+holder: string, 
+/**
+ * Where to see them, while they are still there and whoever looks may.
+ */
+holder_href: string | null, 
+/**
+ * What the holder is, when it isn't a user, such as a service account.
  */
 holder_kind: string | null, 
 /**
@@ -61,16 +69,50 @@ export type McpDirection = "asc" | "desc";
 /**
  * A token as a page lists it, with the URL that revokes it.
  */
-export type McpToken = { id: number, name: string, areas: Array<McpTokenArea>, every_area: boolean, access: McpTokenAccess, created_at: string, last_used_at: string | null, last_client: string | null, connected: boolean, expires_at: string, expired: boolean, revoke: string | null, holder?: McpTokenHolder, };
+export type McpToken = { id: number, name: string, areas: Array<McpTokenArea>, 
+/**
+ * Given every ability, so every area its account may reach, also one added later.
+ */
+every_area: boolean, access: McpTokenAccess, created_at: string, last_used_at: string | null, 
+/**
+ * The client that used it last, as it introduced itself.
+ */
+last_client: string | null, 
+/**
+ * Used within the last ten minutes.
+ */
+connected: boolean, expires_at: string, expired: boolean, 
+/**
+ * Where to revoke it; none for whoever may only look.
+ */
+revoke: string | null, 
+/**
+ * Whose it is, among everyone's tokens, and where to see them.
+ */
+holder?: McpTokenHolder, };
 
 /**
  * How far a token may act within its areas.
  */
 export type McpTokenAccess = "read" | "read_write";
 
+/**
+ * An area a token reaches, as the application declares it.
+ */
 export type McpTokenArea = { name: string, label: string, };
 
-export type McpTokenHolder = { name: string, href: string | null, kind: string | null, };
+/**
+ * Whose a token is, among everyone's tokens.
+ */
+export type McpTokenHolder = { name: string, 
+/**
+ * Where to see them, if the person asking may.
+ */
+href: string | null, 
+/**
+ * What the holder is, when it isn't a user, such as a service account.
+ */
+kind: string | null, };
 
 /**
  * What the list of tokens sorts by, as `sort` in the URL.

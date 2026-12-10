@@ -3,8 +3,6 @@
 use std::collections::{BTreeSet, HashMap};
 
 use laravel::db::{self, Condition, col};
-#[cfg(feature = "ui")]
-use laravel::inertia;
 use laravel::pagination::Paginator;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -13,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::listing::{self, Direction, Pages};
-use super::tokens::Choice;
+use super::tokens::{Choice, HolderKey};
 use super::{Administration, Asking, Holder, Visible, WritingTools};
 use crate::{McpAction, Origin, Outcome};
 use laravel_rust_api_tokens::ApiToken;
@@ -131,9 +129,11 @@ pub struct ListedAction {
     id: i64,
     #[cfg_attr(feature = "typescript", ts(as = "String"))]
     created_at: Timestamp,
+    /// Whose token it was, by the name they had then.
     holder: String,
+    /// Where to see them, while they are still there and whoever looks may.
     holder_href: Option<String>,
-    /// What the holder is, when it isn't a user.
+    /// What the holder is, when it isn't a user, such as a service account.
     holder_kind: Option<String>,
     /// Done in the browser rather than through a token.
     via_browser: bool,
@@ -184,13 +184,19 @@ impl ListedAction {
     }
 }
 
+/// What the log is narrowed to and sorted by.
 #[derive(Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpActionQuery"))]
 struct Asked {
-    holder: Option<Holder>,
+    holder: Option<HolderKey>,
     token: Option<i64>,
     tool: Option<String>,
     outcome: Option<Outcome>,
+    /// The first day, such as `2026-12-01`.
+    #[cfg_attr(feature = "typescript", ts(as = "Option<String>"))]
     from: Option<Date>,
+    /// The last day, the whole day included.
+    #[cfg_attr(feature = "typescript", ts(as = "Option<String>"))]
     to: Option<Date>,
     sort: ActionSort,
     direction: Direction,
@@ -198,16 +204,26 @@ struct Asked {
 
 /// The log, as the page and a JSON client get it.
 #[derive(Serialize)]
+#[cfg_attr(
+    feature = "ui",
+    derive(laravel_rust_wayfinder::Page),
+    page("vendor/mcp-access/Actions")
+)]
 struct Listed {
+    /// The entries on this page, newest first unless asked otherwise.
     actions: Vec<ListedAction>,
     pages: Pages,
+    /// What the log is narrowed to and sorted by.
     query: Asked,
     /// Everyone in the log the person asking may see, by the name they had last, gone accounts included.
-    holders: Vec<Choice<Holder>>,
+    holders: Vec<Choice<HolderKey>>,
     /// The tokens the holder filtered by still has.
     tokens: Vec<Choice<i64>>,
+    /// The tools the log may be narrowed to: those that write.
     tools: Vec<&'static str>,
+    /// The outcomes the log may be narrowed to.
     outcomes: &'static [Outcome],
+    /// Where the list of tokens is.
     token_list: String,
 }
 
@@ -271,7 +287,7 @@ pub async fn index(Query(filter): Query<ActionFilter>, request: Request) -> lara
         actions,
         pages,
         query: Asked {
-            holder: filter.holder(),
+            holder: filter.holder().map(HolderKey),
             token: filter.token,
             tool: filter.tool().map(str::to_owned),
             outcome: filter.outcome,
@@ -289,7 +305,7 @@ pub async fn index(Query(filter): Query<ActionFilter>, request: Request) -> lara
 
     #[cfg(feature = "ui")]
     if !request.wants_json() {
-        return Ok(inertia::render("vendor/mcp-access/Actions", listed).into_response());
+        return Ok(listed.render().into_response());
     }
 
     Ok(Json(listed).into_response())
@@ -299,7 +315,7 @@ pub async fn index(Query(filter): Query<ActionFilter>, request: Request) -> lara
 async fn holder_choices(
     administration: &Administration,
     visible: db::Condition,
-) -> laravel::Result<Vec<Choice<Holder>>> {
+) -> laravel::Result<Vec<Choice<HolderKey>>> {
     let latest = db::table("mcp_actions")
         .select([col("id").max()])
         .filter(visible)
@@ -310,7 +326,7 @@ async fn holder_choices(
         .get()
         .await?;
 
-    let mut choices: Vec<Choice<Holder>> = rows
+    let mut choices: Vec<Choice<HolderKey>> = rows
         .into_iter()
         .map(|(kind, id, name)| Choice::holder(administration, Holder::new(kind, id), &name))
         .collect();

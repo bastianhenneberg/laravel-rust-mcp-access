@@ -2130,12 +2130,13 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-mcp-access"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.23.1",
  "laravel-rust",
  "laravel-rust-api-tokens",
  "laravel-rust-support",
+ "laravel-rust-wayfinder",
  "rmcp",
  "schemars",
  "serde",
@@ -2319,6 +2320,33 @@ dependencies = [
  "proc-macro2",
  "quote",
  "regex",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "laravel-rust-wayfinder"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "79ca5c5fd8b672eef567bc2fd0e365aeeecc9fb0127663477d60b8e9a55fb1b8"
+dependencies = [
+ "icu_normalizer",
+ "inventory",
+ "laravel-rust",
+ "laravel-rust-wayfinder-macros",
+ "serde",
+ "tempfile",
+ "ts-rs",
+ "unicode-ident",
+]
+
+[[package]]
+name = "laravel-rust-wayfinder-macros"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ec5f8dcfd62519b308b21dba8c8c7a74780141808f6be66dd4c89b8e2f3516f5"
+dependencies = [
+ "proc-macro2",
+ "quote",
  "syn 2.0.119",
 ]
 
@@ -4000,6 +4028,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "ts-rs-macros",
+ "uuid",
 ]
 
 [[package]]

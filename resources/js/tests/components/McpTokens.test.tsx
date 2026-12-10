@@ -96,7 +96,7 @@ describe.each(['de', 'en'])('MCP tokens (%s)', (locale) => {
             last_client: 'claude-code 2.1.0',
             connected: true,
             revoke: null,
-            holder: { name: 'Ada Lovelace', href: '/administration/users/2/edit' },
+            holder: { name: 'Ada Lovelace', href: '/administration/users/2/edit', kind: null },
         };
         render(<McpTokenList tokens={[connected]} />, { wrapper: Ui });
 

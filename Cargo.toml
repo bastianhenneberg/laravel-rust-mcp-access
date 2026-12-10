@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-mcp-access"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.99"
 description = "MCP for Laravel for Rust applications, over API tokens that act with their holder's own rights."
@@ -64,11 +64,14 @@ tracing = "0.1"
 # Writes the TypeScript of the types pages show, only with the `typescript` feature (MIT, the most used Rust-to-TypeScript
 # crate, the one laravel-rust-wayfinder builds on); `serde-json-impl` for a logged call's arguments.
 ts-rs = { version = "12", optional = true, features = ["serde-json-impl"] }
+# The props of the pages as typed structs (MIT, the same author, the companion of the framework's Inertia):
+# `wayfinder:generate` writes their TypeScript into the application, which the pages read.
+laravel-rust-wayfinder = { version = "0.3.2", optional = true }
 
 [features]
 # The pages for tokens, the log and the settings, rendered with Inertia, and `laravel mcp-access:ui`. Without it the
-# same routes answer JSON.
-ui = ["laravel-rust/inertia"]
+# same routes answer JSON. The pages read the types of their props from what laravel-rust-wayfinder generates.
+ui = ["laravel-rust/inertia", "dep:laravel-rust-wayfinder", "typescript"]
 # The TypeScript of the types an application's pages show, such as `ListedToken`, through ts-rs: what
 # laravel-rust-wayfinder's `#[derive(Page)]` needs to type a page that passes them on.
 typescript = ["dep:ts-rs"]

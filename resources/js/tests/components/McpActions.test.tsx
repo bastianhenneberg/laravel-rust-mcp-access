@@ -3,7 +3,9 @@ import { render, screen } from '@testing-library/react';
 import { type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vite-plus/test';
 
-import { type McpActionEntry, McpActionLog, McpActionsSection } from '../../vendor/mcp-access/components/McpActions';
+import { type McpActionEntry } from '@/wayfinder/pages';
+
+import { McpActionLog, McpActionsSection } from '../../vendor/mcp-access/components/McpActions';
 import { type MessageKey, messages } from '../../vendor/mcp-access/i18n';
 import { Ui } from '../ui';
 
@@ -12,6 +14,9 @@ const done: McpActionEntry = {
     created_at: '2026-12-04T09:30:00Z',
     holder: 'Ada Lovelace',
     holder_href: '/administration/users/2/edit',
+    holder_kind: null,
+    via_browser: false,
+    by: null,
     token: 'Laptop',
     tool: 'users_update',
     arguments: { name: 'Nora', password: '[removed]' },

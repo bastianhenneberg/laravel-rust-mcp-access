@@ -140,14 +140,16 @@ async fn within(visible: Condition, filter: &TokenFilter) -> laravel::Result<Pag
         .await
 }
 
-/// Someone a filter may pick, by the name the person asking may read.
+/// Someone or something a filter may pick, by the name the person asking may read.
 #[derive(Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpChoice"))]
 pub(crate) struct Choice<Id> {
+    /// What the filter sends, such as `user:5` for a holder.
     pub(crate) id: Id,
     pub(crate) name: String,
 }
 
-impl Choice<Holder> {
+impl Choice<HolderKey> {
     /// `holder` by its name, marked with its kind when it isn't a user, as a select shows only text.
     pub(crate) fn holder(administration: &Administration, holder: Holder, name: &str) -> Self {
         let name = match administration.0.kind_label(&holder.kind) {
@@ -155,13 +157,24 @@ impl Choice<Holder> {
             None => name.to_owned(),
         };
 
-        Self { id: holder, name }
+        Self {
+            id: HolderKey(holder),
+            name,
+        }
     }
 }
 
+/// A holder as a filter names it, `<kind>:<id>` such as `user:5`: the API tokens' `Holder`, which TypeScript sees as
+/// the text it is sent as.
+#[derive(PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpHolderKey"))]
+pub(crate) struct HolderKey(#[cfg_attr(feature = "typescript", ts(as = "String"))] pub(crate) Holder);
+
+/// What the list is narrowed to and sorted by.
 #[derive(Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpTokenQuery"))]
 struct Asked {
-    holder: Option<Holder>,
+    holder: Option<HolderKey>,
     status: Option<TokenStatus>,
     sort: TokenSort,
     direction: Direction,
@@ -169,16 +182,26 @@ struct Asked {
 
 /// The list, as the page and a JSON client get it.
 #[derive(Serialize)]
+#[cfg_attr(
+    feature = "ui",
+    derive(laravel_rust_wayfinder::Page),
+    page("vendor/mcp-access/Tokens")
+)]
 struct Listed {
+    /// The tokens on this page, each with where to revoke it, if the person asking may.
     tokens: Vec<ListedToken>,
     pages: Pages,
+    /// What the list is narrowed to and sorted by.
     query: Asked,
     /// Everyone the person asking may see who holds a token, and the one filtered by.
-    holders: Vec<Choice<Holder>>,
+    holders: Vec<Choice<HolderKey>>,
+    /// The statuses the list may be narrowed to.
     statuses: &'static [TokenStatus],
     /// Where to revoke every token of the holder filtered by, if the person asking may.
     revoke_all: Option<String>,
+    /// The name of the holder filtered by, if the person asking may read it.
     holder_name: Option<String>,
+    /// Where the log of what the tokens did is.
     log: String,
 }
 
@@ -237,7 +260,7 @@ pub async fn index(Query(filter): Query<TokenFilter>, request: Request) -> larav
         Some(holder) if named(&administration, &request, &described, &with_tokens, &holder).await? => Some(holder),
         _ => None,
     };
-    let mut holders: Vec<Choice<Holder>> = with_tokens
+    let mut holders: Vec<Choice<HolderKey>> = with_tokens
         .iter()
         .chain(chosen.iter())
         .collect::<BTreeSet<_>>()
@@ -250,8 +273,8 @@ pub async fn index(Query(filter): Query<TokenFilter>, request: Request) -> larav
     holders.sort_by(|a, b| {
         a.name
             .cmp(&b.name)
-            .then(a.id.kind.cmp(&b.id.kind))
-            .then(a.id.id.cmp(&b.id.id))
+            .then(a.id.0.kind.cmp(&b.id.0.kind))
+            .then(a.id.0.id.cmp(&b.id.0.id))
     });
     let (sort, direction) = filter.sorting();
     let owner = chosen
@@ -266,7 +289,7 @@ pub async fn index(Query(filter): Query<TokenFilter>, request: Request) -> larav
         tokens,
         pages,
         query: Asked {
-            holder: filter.holder(),
+            holder: filter.holder().map(HolderKey),
             status: filter.status,
             sort,
             direction,
@@ -280,7 +303,7 @@ pub async fn index(Query(filter): Query<TokenFilter>, request: Request) -> larav
 
     #[cfg(feature = "ui")]
     if !request.wants_json() {
-        return Ok(inertia::render("vendor/mcp-access/Tokens", listed).into_response());
+        return Ok(listed.render().into_response());
     }
 
     Ok(Json(listed).into_response())

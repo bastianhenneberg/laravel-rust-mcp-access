@@ -3,8 +3,9 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
+import { type McpToken } from '@/wayfinder/pages';
+
 import Tokens from '../../pages/vendor/mcp-access/Tokens';
-import { type McpToken } from '../../vendor/mcp-access/components/McpTokens';
 import { type MessageKey, messages } from '../../vendor/mcp-access/i18n';
 import { Ui } from '../ui';
 

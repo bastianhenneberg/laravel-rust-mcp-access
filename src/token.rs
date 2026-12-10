@@ -205,23 +205,29 @@ pub struct ListedToken {
     id: i64,
     name: String,
     areas: Vec<ListedArea>,
+    /// Given every ability, so every area its account may reach, also one added later.
     every_area: bool,
     access: Access,
     #[cfg_attr(feature = "typescript", ts(as = "String"))]
     created_at: Timestamp,
     #[cfg_attr(feature = "typescript", ts(as = "Option<String>"))]
     last_used_at: Option<Timestamp>,
+    /// The client that used it last, as it introduced itself.
     last_client: Option<String>,
+    /// Used within the last ten minutes.
     connected: bool,
     #[cfg_attr(feature = "typescript", ts(as = "String"))]
     expires_at: Timestamp,
     expired: bool,
+    /// Where to revoke it; none for whoever may only look.
     revoke: Option<String>,
+    /// Whose it is, among everyone's tokens, and where to see them.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
     holder: Option<ListedHolder>,
 }
 
+/// An area a token reaches, as the application declares it.
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpTokenArea"))]
 struct ListedArea {
@@ -229,11 +235,14 @@ struct ListedArea {
     label: &'static str,
 }
 
+/// Whose a token is, among everyone's tokens.
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpTokenHolder"))]
 struct ListedHolder {
     name: String,
+    /// Where to see them, if the person asking may.
     href: Option<String>,
+    /// What the holder is, when it isn't a user, such as a service account.
     kind: Option<String>,
 }
 

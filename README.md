@@ -27,12 +27,13 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 - Rust 1.99 or newer
 - `laravel-rust` 0.3 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switches are kept
 - `laravel-rust-api-tokens` 0.5, set up as its README says, for the same holder type
+- With `ui`: `laravel-rust-wayfinder` 0.3 in the application, with its `WayfinderServiceProvider`, for the pages' types
 - `schemars` 1, to derive the schema of your tools' arguments
 - A `users` table, or whatever holds your tokens. PostgreSQL, MySQL 8.4, MariaDB 11.8 and SQLite are tested.
 
 | Feature | Default | What it does |
 | --- | --- | --- |
-| `ui` | no | The settings page, rendered with Inertia, and `laravel mcp-access:ui`. Without it the same routes answer JSON. |
+| `ui` | no | The pages for tokens, the log and the settings, rendered with Inertia, their props typed in Rust for `wayfinder:generate`, and `laravel mcp-access:ui`. Without it the same routes answer JSON. Brings `typescript`. |
 | `typescript` | no | `ts_rs::TS` for the types pages show, such as `ListedToken`, so a page of yours that passes them on is typed too (see [TypeScript](#typescript)). |
 
 ## 1. Install
@@ -205,6 +206,8 @@ fn the_pages_of_the_packages_are_current() {
 ```
 
 Until the copy matches the crate, it fails with a message that names the files and ends in ``Run `laravel mcp-access:ui`.``
+
+The pages read their props from `@/wayfinder/pages`, which `laravel wayfinder:generate` writes from the package's Rust types; their names begin with `Mcp`. Run it after `laravel mcp-access:ui`, and after every update.
 
 The pages import shadcn/ui's components from `@/components/ui`, where shadcn puts them in every application, and bring their own page header, form sections and dialogs. Their lists are drawn by your application's table, so they look like all of your lists: render the package's pages and components inside `McpAccessUi` and hand it your table.
 
@@ -424,7 +427,11 @@ Timestamps are `string`, as serde sends them; a logged call's `arguments` are an
 
 ## Updating
 
-After `cargo update`, run `laravel mcp-access:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do.
+After `cargo update`, run `laravel mcp-access:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do. Then `laravel wayfinder:generate`, for their props.
+
+## Upgrading from 0.5
+
+Raise this dependency to `0.6`. With `ui`, the application needs `laravel-rust-wayfinder` 0.3 with its `WayfinderServiceProvider`, as the pages read their props from `@/wayfinder/pages`: run `laravel mcp-access:ui`, then `laravel wayfinder:generate`. The components no longer declare `McpToken` and `McpActionEntry` themselves: import them from `@/wayfinder/pages`, where they now say that `every_area`, `holder_kind`, `via_browser`, `by` and a holder's `kind` always come, as the server has always sent them.
 
 ## Upgrading from 0.4
 
@@ -486,7 +493,7 @@ What the migration does with each token:
 cargo clippy --all-targets --all-features --locked -- -D warnings
 cargo test --all-features --locked             # against the database at DATABASE_URL: postgres://, mysql://, mariadb:// or sqlite://
 cargo test --no-default-features --locked      # without the pages
-MCP_ACCESS_BLESS=1 cargo test --all-features --test typescript   # rewrite the TypeScript fixture after an intended change
+MCP_ACCESS_BLESS=1 cargo test --all-features --test typescript --test pages   # rewrite the TypeScript fixture and the pages' types after an intended change
 cargo deny check
 scripts/rust-like-ci.sh                        # CI's Rust jobs with the Rust CI pins, in Docker, with its own PostgreSQL, MySQL, MariaDB and SQLite
 npm ci && npm run types:check && npm run check && npm test   # the pages, against stand-ins for shadcn/ui

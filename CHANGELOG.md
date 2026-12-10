@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.0 – Unreleased
+
+The pages' props are typed in Rust: laravel-rust-wayfinder writes their TypeScript into the application, and the pages
+read it from there instead of declaring it themselves.
+
+### Upgrading
+
+1. Raise this dependency to `0.6`.
+2. With `ui`, the application needs `laravel-rust-wayfinder` 0.3 with its `WayfinderServiceProvider`: the pages import
+   their props from `@/wayfinder/pages`. Run `laravel mcp-access:ui`, then `laravel wayfinder:generate`.
+3. The components no longer declare `McpToken` and `McpActionEntry`: import them from `@/wayfinder/pages`. There
+   `every_area`, `holder_kind`, `via_browser`, `by` and a holder's `kind` are no longer optional, as the server has
+   always sent them.
+
+### Changed
+
+- The pages for tokens, the log and the settings derive laravel-rust-wayfinder's `Page`, so `wayfinder:generate` knows
+  their props, also the types of their filters (`McpTokenQuery`, `McpActionQuery`, `McpChoice`, `McpHolderKey`,
+  `McpPages`) and the settings' areas (`McpSwitchedArea`). The JSON the routes send is the same.
+- `ui` brings `typescript` and `laravel-rust-wayfinder` 0.3 along.
+- `ListedToken` and `ListedAction` document more of their fields, which their TypeScript carries over.
+
 ## 0.5.0 – 2026-12-09
 
 The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
