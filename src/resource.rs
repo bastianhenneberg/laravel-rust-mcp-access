@@ -6,8 +6,8 @@ use laravel::prelude::*;
 use laravel_rust_api_tokens::{Rejection, UNAUTHENTICATED};
 use serde::Serialize;
 
-use crate::McpArea;
 use crate::area::abilities;
+use crate::{McpArea, WRITE};
 
 /// The authorization server the application names through
 /// [`authorized_by`](crate::McpAccessServiceProvider::authorized_by), if any.
@@ -26,9 +26,14 @@ fn metadata_url() -> String {
     laravel::url::to("/.well-known/oauth-protected-resource/mcp")
 }
 
-/// Every scope a token may have here: the areas' abilities and [`WRITE`](crate::WRITE).
+/// The scopes a client asks for to begin with: the abilities of the areas ticked for a new token, and [`WRITE`]. An area
+/// a person ticks on purpose, such as the administration's, isn't among them, as MCP asks for the least a client needs
+/// (MCP authorization, scope minimization); a client that asks for it still gets it where its holder may give it.
 fn scopes<A: McpArea>() -> Vec<&'static str> {
-    abilities::<A>().map(|ability| ability.name()).collect()
+    abilities::<A>()
+        .filter(|ability| ability.is_preselected() || ability.name() == WRITE.name())
+        .map(|ability| ability.name())
+        .collect()
 }
 
 #[derive(Debug, Serialize)]
@@ -39,7 +44,7 @@ struct Metadata {
     bearer_methods_supported: [&'static str; 1],
 }
 
-/// `GET /.well-known/oauth-protected-resource/mcp`: who issues tokens for the endpoint and which scopes it knows, or
+/// `GET /.well-known/oauth-protected-resource/mcp`: who issues tokens for the endpoint and which scopes to ask for, or
 /// `404` when the application names no authorization server.
 pub(crate) async fn metadata<A: McpArea>(server: Inject<AuthorizationServer>) -> laravel::Result<Response> {
     let Some(issuer) = server.0.clone() else {
@@ -58,7 +63,7 @@ pub(crate) async fn metadata<A: McpArea>(server: Inject<AuthorizationServer>) ->
 }
 
 /// The answer to a request the endpoint doesn't let in. With an authorization server, a missing or failing token is
-/// told where to get one (RFC 9728 §5.1) and which scopes there are, so a client can start signing in by itself.
+/// told where to get one (RFC 9728 §5.1) and which scopes to ask for, so a client can start signing in by itself.
 pub(crate) fn challenge<A: McpArea>(rejection: Rejection, server: &AuthorizationServer) -> laravel::Error {
     if server.0.is_none() {
         return rejection.into_error();

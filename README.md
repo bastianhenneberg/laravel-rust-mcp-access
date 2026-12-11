@@ -246,7 +246,7 @@ providers.add(McpAccessServiceProvider::<User>::new(tools()).authorized_by("http
 routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 ```
 
-The endpoint then publishes its metadata at `/.well-known/oauth-protected-resource/mcp` (RFC 9728), with the server and the scopes, the areas' abilities and `mcp:write`, and a request without a working token gets `WWW-Authenticate: Bearer resource_metadata="…", scope="…"`. The server's tokens are bound to `resource()`, the endpoint's URL, and work nowhere else; the tokens people issue themselves keep working. Without `authorized_by` nothing of this exists.
+The endpoint then publishes its metadata at `/.well-known/oauth-protected-resource/mcp` (RFC 9728), with the server and the scopes a client asks for to begin with, and a request without a working token gets `WWW-Authenticate: Bearer resource_metadata="…", scope="…"` with the same scopes. They are the abilities of the areas marked `.preselected()` and `mcp:write`, as MCP asks for the least a client needs: an area a person ticks on purpose, such as one for the administration, isn't named, and a client gets it only by asking for it, where its holder may give it. The server's tokens are bound to `resource()`, the endpoint's URL, and work nowhere else; the tokens people issue themselves keep working. Without `authorized_by` nothing of this exists.
 
 ## Tools
 

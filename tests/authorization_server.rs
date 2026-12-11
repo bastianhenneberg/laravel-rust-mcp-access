@@ -23,6 +23,8 @@ async fn list_tools(app: &Application, token: Option<&str>) -> TestResponse {
         .await
 }
 
+// A client asks for the scopes the endpoint names to begin with (MCP authorization, scope selection): the areas ticked
+// for a new token and writing, not `admin`, which a person ticks on purpose. A client gets it by asking for it.
 #[laravel::test(app = authorized)]
 async fn the_endpoint_publishes_who_issues_its_tokens(app: Application) -> laravel::Result<()> {
     let response = app.get("/.well-known/oauth-protected-resource/mcp").await;
@@ -33,7 +35,7 @@ async fn the_endpoint_publishes_who_issues_its_tokens(app: Application) -> larav
         .assert_json(json!({
             "resource": laravel::url::to("/mcp"),
             "authorization_servers": [ISSUER],
-            "scopes_supported": ["notes", "admin", "mcp:write"],
+            "scopes_supported": ["notes", "mcp:write"],
             "bearer_methods_supported": ["header"],
         }));
     assert_eq!(resource(), laravel::url::to("/mcp"));
@@ -44,7 +46,7 @@ async fn the_endpoint_publishes_who_issues_its_tokens(app: Application) -> larav
 #[laravel::test(app = authorized)]
 async fn a_client_without_a_working_token_is_told_where_to_get_one(app: Application) -> laravel::Result<()> {
     let pointer = format!(
-        r#"resource_metadata="{}", scope="notes admin mcp:write""#,
+        r#"resource_metadata="{}", scope="notes mcp:write""#,
         laravel::url::to("/.well-known/oauth-protected-resource/mcp")
     );
 

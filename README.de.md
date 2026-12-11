@@ -245,7 +245,7 @@ providers.add(McpAccessServiceProvider::<User>::new(tools()).authorized_by("http
 routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 ```
 
-Der Endpunkt veröffentlicht dann seine Beschreibung unter `/.well-known/oauth-protected-resource/mcp` (RFC 9728), mit dem Server und den Scopes, den Fähigkeiten der Bereiche und `mcp:write`, und eine Anfrage ohne gültiges Token bekommt `WWW-Authenticate: Bearer resource_metadata="…", scope="…"`. Die Tokens des Servers sind an `resource()` gebunden, die Adresse des Endpunkts, und gelten nirgends sonst; die Tokens, die Personen selbst ausstellen, gelten weiter. Ohne `authorized_by` gibt es nichts davon.
+Der Endpunkt veröffentlicht dann seine Beschreibung unter `/.well-known/oauth-protected-resource/mcp` (RFC 9728), mit dem Server und den Scopes, um die ein Client zuerst bittet, und eine Anfrage ohne gültiges Token bekommt `WWW-Authenticate: Bearer resource_metadata="…", scope="…"` mit denselben Scopes. Es sind die Fähigkeiten der mit `.preselected()` markierten Bereiche und `mcp:write`, denn MCP verlangt das Wenigste, das ein Client braucht: Ein Bereich, den eine Person bewusst ankreuzt, etwa einer für die Verwaltung, wird nicht genannt, und ein Client bekommt ihn nur, wenn er darum bittet und sein Inhaber ihn geben darf. Die Tokens des Servers sind an `resource()` gebunden, die Adresse des Endpunkts, und gelten nirgends sonst; die Tokens, die Personen selbst ausstellen, gelten weiter. Ohne `authorized_by` gibt es nichts davon.
 
 ## Werkzeuge
 

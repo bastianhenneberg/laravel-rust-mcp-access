@@ -130,7 +130,7 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
     /// `https://example.com`, as the MCP authorization specification asks.
     ///
     /// The endpoint then publishes its metadata at `/.well-known/oauth-protected-resource/mcp` (RFC 9728), and a
-    /// request without a working token is told where it is, and which scopes there are, in `WWW-Authenticate`. The
+    /// request without a working token is told where it is, and which scopes to ask for, in `WWW-Authenticate`. The
     /// server issues tokens of `laravel-rust-api-tokens` bound to [`resource`], which work here and nowhere else;
     /// the tokens holders issue themselves keep working.
     #[must_use]
