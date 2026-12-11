@@ -115,6 +115,11 @@ impl McpSettings {
         Self { enabled, areas }
     }
 
+    /// The stored state of each area switched away from on, by name, those of areas this build doesn't declare too.
+    pub(crate) fn into_areas(self) -> BTreeMap<String, AreaState> {
+        self.areas
+    }
+
     /// Stores the switches for every later request, all or none, and dispatches
     /// [`McpSettingsChanged`](crate::events::McpSettingsChanged) when they differ from what was stored.
     ///

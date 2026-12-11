@@ -83,6 +83,30 @@ async fn switching_stores_only_what_differs_from_on_for_areas_that_exist(app: Ap
     Ok(())
 }
 
+// An area another build of the application declares, such as one of a module this build leaves out, keeps its stored
+// state when this build saves the switches: the page shows only this build's areas, and a later build with the area
+// would otherwise read it as on, opening what the administrator had closed.
+#[laravel::test(app = stored_in_the_database)]
+async fn saving_keeps_the_state_of_an_area_this_build_does_not_declare(app: Application) -> laravel::Result<()> {
+    let ada = admin().await?;
+    McpSettings::current().await?.save().await?;
+    store_areas(r#"{"notes":"read_only","retired":"off"}"#).await?;
+
+    app.put("/admin/mcp/settings")
+        .header("accept", "application/json")
+        .acting_as(&ada)
+        .json(json!({ "enabled": true, "areas": { "notes": "on", "admin": "off" } }))
+        .await
+        .assert_ok()
+        .assert_json_path("areas.0.state", "on")
+        .assert_json_path("areas.1.state", "off");
+
+    let stored: serde_json::Value = serde_json::from_str(&stored_areas().await?.unwrap_or_default())?;
+    assert_eq!(stored, json!({ "admin": "off", "retired": "off" }));
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn a_state_no_area_can_have_is_refused(app: Application) -> laravel::Result<()> {
     let ada = admin().await?;

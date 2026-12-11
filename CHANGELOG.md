@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.1 – 2026-12-11
+
+### Fixed
+
+- Saving the settings page keeps the state stored for an area the application doesn't declare, such as one of a
+  module a build leaves out. It dropped it before, so a later build with the area read it as on and opened what had
+  been switched off.
+
 ## 0.6.0 – 2026-12-10
 
 The pages' props are typed in Rust: laravel-rust-wayfinder writes their TypeScript into the application, and the pages
