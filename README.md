@@ -234,6 +234,7 @@ Besides the pages for the tokens, the log and the settings, `vendor/mcp-access/c
 - The token is checked by the API tokens, with their limits: at most 30 failed tokens a minute per address and 100 looked up at once, a token in the URL or more than one `Authorization` header refused. A missing token gets `401` with `WWW-Authenticate: Bearer`; a wrong or expired one, or one whose holder may no longer use MCP, `401` with `Bearer error="invalid_token"`, the same for every reason.
 - A request over a limit gets `429` with `Retry-After` and, as its body, a JSON-RPC error with code `-32000`, a message such as "Too many attempts. Try again in 2 seconds." and the seconds as `data.retryAfter`, so clients that only read the body know how long to wait too. MCP leaves the body of an HTTP error open.
 - A holder's tokens make up to 50 requests a minute together, the whole minute at once if need be; past that they get `429` with `Retry-After`, the seconds until it may go on. Bodies are limited to 256 KB, and a browser's request from another origin gets `403`.
+- A request whose `Host` names neither the host in `APP_URL` nor `localhost`, `127.0.0.1` or `::1` gets `403`, in every environment, before anyone signs in: a page on another site that points its name at the server (DNS rebinding) is refused. Name more hosts with `.trust_hosts(["mcp.example.com", "*.example.org"])`, as the framework's `trust_hosts` writes them.
 - A tool the token may not use answers exactly like one that doesn't exist.
 
 ### Signing in through OAuth

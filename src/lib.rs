@@ -23,6 +23,7 @@ mod area;
 mod audit;
 mod commands;
 pub mod events;
+mod host;
 mod menu;
 mod notice;
 pub mod oversight;
@@ -88,6 +89,7 @@ pub struct McpAccessServiceProvider<U: McpHolder + 'static> {
     secrets: SecretFields,
     administration: oversight::Administration,
     authorization_server: resource::AuthorizationServer,
+    trusted_hosts: host::TrustedHosts,
     log_keeping: audit::LogKeeping,
     user: PhantomData<fn() -> U>,
 }
@@ -101,6 +103,7 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
             secrets: SecretFields::default(),
             administration: oversight::Administration::nobody(),
             authorization_server: resource::AuthorizationServer::default(),
+            trusted_hosts: host::TrustedHosts::default(),
             log_keeping: audit::LogKeeping::default(),
             user: PhantomData,
         }
@@ -133,6 +136,18 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
     #[must_use]
     pub fn authorized_by(mut self, issuer: impl Into<String>) -> Self {
         self.authorization_server = resource::AuthorizationServer(Some(issuer.into()));
+        self
+    }
+
+    /// Also answers requests that name one of `hosts` in their `Host` header, such as `mcp.example.com`, or
+    /// `*.example.com` for every subdomain of `example.com`, as the framework's `trust_hosts` writes them.
+    ///
+    /// Unless set, the endpoint answers only for the host in `APP_URL` and the loopback ones (`localhost`, `127.0.0.1`,
+    /// `::1`), on any port, and refuses every other host with `403`, in every environment, so that a page on another
+    /// site that points its name at the server (DNS rebinding) can't reach the endpoint.
+    #[must_use]
+    pub fn trust_hosts(mut self, hosts: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.trusted_hosts = host::TrustedHosts::new(hosts);
         self
     }
 
@@ -178,6 +193,7 @@ impl<U: McpHolder + 'static> std::fmt::Debug for McpAccessServiceProvider<U> {
             .field("secrets", &self.secrets)
             .field("administration", &self.administration)
             .field("authorization_server", &self.authorization_server)
+            .field("trusted_hosts", &self.trusted_hosts)
             .field("log_keeping", &self.log_keeping)
             .finish()
     }
@@ -193,6 +209,7 @@ impl<U: McpHolder + 'static> ServiceProvider for McpAccessServiceProvider<U> {
         app.instance(self.secrets.clone());
         app.instance(self.administration.clone());
         app.instance(self.authorization_server.clone());
+        app.instance(self.trusted_hosts.clone());
         app.instance(self.log_keeping.clone());
         app.schedule()
             .command("mcp-access:prune")

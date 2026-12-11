@@ -6,6 +6,7 @@ use laravel::axum::body::Body;
 use laravel::axum::http::HeaderMap;
 use laravel::axum::http::header::RETRY_AFTER;
 use laravel::axum::http::request::Parts;
+use laravel::config::app::App;
 use laravel::db;
 use laravel::feature;
 use laravel::prelude::*;
@@ -22,6 +23,7 @@ use serde_json::{Map, Value};
 
 use crate::area::{McpArea, McpHolder, WRITE};
 use crate::audit::{self, Outcome, SecretFields};
+use crate::host::TrustedHosts;
 use crate::notice::Notice;
 use crate::oversight::Holder;
 use crate::resource::{AuthorizationServer, challenge, resource};
@@ -58,7 +60,12 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
         ),
         Err(error) => return Err(error),
     };
-    if !same_origin(request.headers(), laravel::url::to("/").trim_end_matches('/')) {
+    let config = laravel::config();
+    let our_host =
+        laravel::resolve::<TrustedHosts>()
+            .await?
+            .admit(request.headers(), request.uri(), &config.section::<App>().url);
+    if !our_host || !same_origin(request.headers(), laravel::url::to("/").trim_end_matches('/')) {
         return Ok(StatusCode::FORBIDDEN.into_response());
     }
 

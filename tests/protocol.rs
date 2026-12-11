@@ -1350,3 +1350,50 @@ async fn the_log_is_pruned_at_the_time_and_after_the_age_the_application_set(app
 
     Ok(())
 }
+
+/// The test application at `https://app.example`, which also trusts `mcp.example.org`.
+fn trusting_another_host() -> Application {
+    common::configure_with(|provider| provider.trust_hosts(["mcp.example.org"]))
+        .with_envs([("APP_URL", "https://app.example")])
+        .create()
+}
+
+/// A `ping` as a client sends it to the server it knows as `host`.
+fn ping_at(app: &Application, host: &str, token: &str) -> laravel::testing::TestRequest {
+    app.post("/mcp")
+        .header("host", host)
+        .header("authorization", format!("Bearer {token}"))
+        .header("mcp-protocol-version", "2025-11-25")
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
+}
+
+// A page on another site that points its name at the server (DNS rebinding) names that site in `Host`: it is refused
+// before anything else, whatever token it brings, and a forwarded host changes nothing.
+#[laravel::test(app = trusting_another_host)]
+async fn only_the_applications_own_a_trusted_or_a_loopback_host_reaches_the_endpoint(
+    app: Application,
+) -> laravel::Result<()> {
+    let token = User::named("Ada").await?.token(&[Area::Notes], Access::Read).await?;
+
+    for host in ["app.example", "mcp.example.org", "localhost:8000", "127.0.0.1"] {
+        ping_at(&app, host, &token).await.assert_ok();
+    }
+    for host in ["elsewhere.example", "sub.app.example"] {
+        ping_at(&app, host, &token).await.assert_forbidden();
+    }
+    ping_at(&app, "elsewhere.example", &token)
+        .header("origin", "https://elsewhere.example")
+        .await
+        .assert_forbidden();
+    ping_at(&app, "elsewhere.example", &token)
+        .header("x-forwarded-host", "app.example")
+        .await
+        .assert_forbidden();
+    app.post("/mcp")
+        .header("host", "elsewhere.example")
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
+        .await
+        .assert_forbidden();
+
+    Ok(())
+}
