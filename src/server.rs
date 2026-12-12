@@ -124,7 +124,16 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
         }
     }
 
-    let may_step_up = !token.can(WRITE) && resource::may_step_up(&token, &server) && user.may_grant(&WRITE).await?;
+    // Asking the holder costs the application a query, so only the methods that offer tools ask...
+    let offers_tools = matches!(
+        message
+            .as_ref()
+            .and_then(|message| message.get("method"))
+            .and_then(Value::as_str),
+        Some("tools/list" | "tools/call")
+    );
+    let may_step_up =
+        offers_tools && !token.can(WRITE) && resource::may_step_up(&token, &server) && user.may_grant(&WRITE).await?;
 
     let session = Session {
         may_step_up,

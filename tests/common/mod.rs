@@ -82,9 +82,13 @@ impl HasApiTokens for User {
         std::future::ready(Ok(self.is_active))
     }
 
-    /// Changing things for everyone but Reader; every area, which only [`McpHolder::may_reach`] limits.
+    /// Changing things for everyone but Reader; every area, which only [`McpHolder::may_reach`] limits. Asked about
+    /// writing for Unasked, it fails, to show where it isn't asked.
     fn may_grant(&self, ability: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
-        std::future::ready(Ok(ability.name() != WRITE.name() || self.name != "Reader"))
+        std::future::ready(match self.name.as_str() {
+            "Unasked" if ability.name() == WRITE.name() => Err(laravel::Error::msg("may_grant was asked")),
+            name => Ok(ability.name() != WRITE.name() || name != "Reader"),
+        })
     }
 }
 

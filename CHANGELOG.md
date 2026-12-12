@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- Only `tools/list` and `tools/call` ask a holder whether they may grant `mcp:write`, which costs an application a
+  query; `ping` and `initialize` no longer do.
+
+### Documentation
+
+- The README says that tokens without `mcp:write` see the tools that write when their client may ask for writing.
+
 ## 0.8.0 – 2026-12-12
 
 A client signs in to read and asks for writing when a tool needs it. A minor release, as clients see three answers

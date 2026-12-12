@@ -257,3 +257,20 @@ async fn without_an_authorization_server_a_token_that_reads_keeps_reading(app: A
 
     Ok(())
 }
+
+// Whether writing could be given costs the application a query: only listing and calling tools ask it.
+#[laravel::test(app = authorized)]
+async fn only_the_tools_ask_whether_writing_could_be_given(app: Application) -> laravel::Result<()> {
+    let unasked = User::named("Unasked").await?;
+    let token = bound_token(&unasked, &[Area::Notes.ability()]).await?;
+
+    app.post("/mcp")
+        .header("authorization", format!("Bearer {token}"))
+        .header("mcp-protocol-version", "2025-11-25")
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
+        .await
+        .assert_ok();
+    list_tools(&app, Some(&token)).await.assert_server_error();
+
+    Ok(())
+}
