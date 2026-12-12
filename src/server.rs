@@ -61,11 +61,16 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
         Err(error) => return Err(error),
     };
     let config = laravel::config();
-    let our_host =
-        laravel::resolve::<TrustedHosts>()
-            .await?
-            .admit(request.headers(), request.uri(), &config.section::<App>().url);
-    if !our_host || !same_origin(request.headers(), laravel::url::to("/").trim_end_matches('/')) {
+    let trusted_hosts = laravel::resolve::<TrustedHosts>().await?;
+    if let Err(named) = trusted_hosts.admit(request.headers(), request.uri(), &config.section::<App>().url) {
+        tracing::warn!(
+            host = named.as_deref().unwrap_or_default(),
+            "The MCP endpoint refused a request for a host other than APP_URL's; name it with \
+             McpAccessServiceProvider::trust_hosts if clients reach the endpoint there."
+        );
+        return Ok((StatusCode::FORBIDDEN, "The MCP endpoint doesn't answer for this host.").into_response());
+    }
+    if !same_origin(request.headers(), laravel::url::to("/").trim_end_matches('/')) {
         return Ok(StatusCode::FORBIDDEN.into_response());
     }
 

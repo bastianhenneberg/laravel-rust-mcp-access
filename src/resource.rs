@@ -3,10 +3,9 @@
 
 use laravel::http::header::{CACHE_CONTROL, WWW_AUTHENTICATE};
 use laravel::prelude::*;
-use laravel_rust_api_tokens::{Rejection, UNAUTHENTICATED};
+use laravel_rust_api_tokens::{Ability, Rejection, UNAUTHENTICATED};
 use serde::Serialize;
 
-use crate::area::abilities;
 use crate::{McpArea, WRITE};
 
 /// The authorization server the application names through
@@ -30,8 +29,11 @@ fn metadata_url() -> String {
 /// a person ticks on purpose, such as the administration's, isn't among them, as MCP asks for the least a client needs
 /// (MCP authorization, scope minimization); a client that asks for it still gets it where its holder may give it.
 fn scopes<A: McpArea>() -> Vec<&'static str> {
-    abilities::<A>()
-        .filter(|ability| ability.is_preselected() || ability.name() == WRITE.name())
+    A::ALL
+        .iter()
+        .map(|area| area.ability())
+        .filter(Ability::is_preselected)
+        .chain([WRITE])
         .map(|ability| ability.name())
         .collect()
 }

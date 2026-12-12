@@ -1358,6 +1358,15 @@ fn trusting_another_host() -> Application {
         .create()
 }
 
+fn behind_a_proxy() -> Application {
+    common::configure_with(|provider| provider)
+        .with_envs([("APP_URL", "https://app.example")])
+        .with_middleware(|middleware, _| {
+            middleware.trust_proxies(["*"]);
+        })
+        .create()
+}
+
 /// A `ping` as a client sends it to the server it knows as `host`.
 fn ping_at(app: &Application, host: &str, token: &str) -> laravel::testing::TestRequest {
     app.post("/mcp")
@@ -1379,7 +1388,10 @@ async fn only_the_applications_own_a_trusted_or_a_loopback_host_reaches_the_endp
         ping_at(&app, host, &token).await.assert_ok();
     }
     for host in ["elsewhere.example", "sub.app.example"] {
-        ping_at(&app, host, &token).await.assert_forbidden();
+        ping_at(&app, host, &token)
+            .await
+            .assert_forbidden()
+            .assert_see("The MCP endpoint doesn't answer for this host.");
     }
     ping_at(&app, "elsewhere.example", &token)
         .header("origin", "https://elsewhere.example")
@@ -1392,6 +1404,23 @@ async fn only_the_applications_own_a_trusted_or_a_loopback_host_reaches_the_endp
     app.post("/mcp")
         .header("host", "elsewhere.example")
         .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
+        .await
+        .assert_forbidden();
+
+    Ok(())
+}
+
+// A proxy that asks the application by an internal name forwards the name the client used, as the framework reads it.
+#[laravel::test(app = behind_a_proxy)]
+async fn behind_a_trusted_proxy_the_forwarded_host_counts(app: Application) -> laravel::Result<()> {
+    let token = User::named("Ada").await?.token(&[Area::Notes], Access::Read).await?;
+
+    ping_at(&app, "app-internal:8000", &token)
+        .header("x-forwarded-host", "app.example")
+        .await
+        .assert_ok();
+    ping_at(&app, "app.example", &token)
+        .header("x-forwarded-host", "elsewhere.example")
         .await
         .assert_forbidden();
 

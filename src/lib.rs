@@ -139,12 +139,14 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
         self
     }
 
-    /// Also answers requests that name one of `hosts` in their `Host` header, such as `mcp.example.com`, or
-    /// `*.example.com` for every subdomain of `example.com`, as the framework's `trust_hosts` writes them.
+    /// Also answers requests for one of `hosts`, written as for the framework's `trust_hosts`: a name such as
+    /// `mcp.example.com`, `*.example.com` for every subdomain of `example.com`, or `*` for every host. A port is left
+    /// out; a name outside ASCII is written in Punycode, as clients send it.
     ///
     /// Unless set, the endpoint answers only for the host in `APP_URL` and the loopback ones (`localhost`, `127.0.0.1`,
-    /// `::1`), on any port, and refuses every other host with `403`, in every environment, so that a page on another
-    /// site that points its name at the server (DNS rebinding) can't reach the endpoint.
+    /// `::1`), on any port, and refuses every other host with `403` and a warning in the log, in every environment, so
+    /// that a page on another site that points its name at the server (DNS rebinding) can't reach the endpoint. Behind
+    /// a proxy the framework trusts, the host it forwards counts.
     #[must_use]
     pub fn trust_hosts(mut self, hosts: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.trusted_hosts = host::TrustedHosts::new(hosts);

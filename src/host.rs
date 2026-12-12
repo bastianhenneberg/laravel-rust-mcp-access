@@ -3,57 +3,102 @@
 //! site in `Host`. The endpoint refuses such a host in every environment, also where the framework's `TrustHosts`
 //! checks none, as on a developer's machine.
 
-use laravel::axum::http::header::HOST;
+use laravel::axum::http::header::{HOST, HeaderName};
 use laravel::axum::http::uri::Authority;
 use laravel::axum::http::{HeaderMap, Uri};
 
 /// The hosts every request may name: the machine itself.
 const LOOPBACK: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
 
+const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
+
 /// The hosts besides the application's own and the loopback ones that requests may name, as
 /// [`trust_hosts`](crate::McpAccessServiceProvider::trust_hosts) sets them.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct TrustedHosts(Vec<String>);
+#[derive(Debug, Clone)]
+pub(crate) enum TrustedHosts {
+    /// These names, and `*.` and a name for its subdomains.
+    Only(Vec<String>),
+    /// Every host, for `*`.
+    Any,
+}
 
-impl TrustedHosts {
-    pub(crate) fn new(hosts: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        Self(hosts.into_iter().map(|host| bare(&host.into())).collect())
-    }
-
-    /// Whether a request with `headers` to `uri` names the host of `app_url`, a loopback one or a trusted one: in its
-    /// `Host` header, or without one in its authority, as HTTP/2 sends it. The port doesn't count. A `Host` sent
-    /// twice, or one that names no host, names none of them; a forwarded host doesn't count, as anyone may send one.
-    pub(crate) fn admit(&self, headers: &HeaderMap, uri: &Uri, app_url: &str) -> bool {
-        let Some(named) = named_host(headers, uri) else {
-            return false;
-        };
-        let own = app_url.parse::<Uri>().ok().and_then(|url| url.host().map(bare));
-
-        LOOPBACK.contains(&named.as_str())
-            || own.is_some_and(|own| own == named)
-            || self.0.iter().any(|trusted| covers(trusted, &named))
+impl Default for TrustedHosts {
+    fn default() -> Self {
+        Self::Only(Vec::new())
     }
 }
 
-/// The host a request names, without its port and in lower case.
+impl TrustedHosts {
+    /// `hosts` as the framework's `trust_hosts` takes them: `*` trusts every host, the case doesn't count, and a
+    /// port, which the framework's list never matches, is left out here.
+    pub(crate) fn new(hosts: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        let hosts: Vec<String> = hosts.into_iter().map(Into::into).collect();
+        if hosts.iter().any(|host| host == "*") {
+            return Self::Any;
+        }
+
+        Self::Only(hosts.iter().map(|host| bare(without_port(host))).collect())
+    }
+
+    /// Whether a request with `headers` to `uri` names the host of `app_url`, a loopback one or a trusted one. The
+    /// port doesn't count. The host it names, if any, comes with the answer, for the log of a refusal.
+    pub(crate) fn admit(&self, headers: &HeaderMap, uri: &Uri, app_url: &str) -> Result<(), Option<String>> {
+        let Some(named) = named_host(headers, uri) else {
+            return Err(None);
+        };
+        let own = app_url.parse::<Uri>().ok().and_then(|url| url.host().map(bare));
+        let admitted = match self {
+            Self::Any => true,
+            Self::Only(trusted) => {
+                LOOPBACK.contains(&named.as_str())
+                    || own.is_some_and(|own| own == named)
+                    || trusted.iter().any(|trusted| covers(trusted, &named))
+            }
+        };
+
+        if admitted { Ok(()) } else { Err(Some(named)) }
+    }
+}
+
+/// The host a request names, without its port and in lower case, where the framework finds it too: the one a trusted
+/// proxy forwards (the kernel removes the header from anyone else), else the `Host` header, else the authority, as
+/// HTTP/2 sends it. A `Host` sent twice, or one with user info or no host in it, names none.
 fn named_host(headers: &HeaderMap, uri: &Uri) -> Option<String> {
-    let mut hosts = headers.get_all(HOST).iter();
-    let authority = match (hosts.next(), hosts.next()) {
-        (Some(host), None) => Authority::try_from(host.as_bytes()).ok()?,
-        (None, _) => uri.authority()?.clone(),
-        (Some(_), Some(_)) => return None,
+    let authority = if let Some(forwarded) = headers.get(X_FORWARDED_HOST) {
+        let first = forwarded.to_str().ok()?.split(',').next()?.trim();
+        Authority::try_from(first).ok()?
+    } else {
+        let mut hosts = headers.get_all(HOST).iter();
+        match (hosts.next(), hosts.next()) {
+            (Some(host), None) => Authority::try_from(host.as_bytes()).ok()?,
+            (None, _) => uri.authority()?.clone(),
+            (Some(_), Some(_)) => return None,
+        }
     };
+    if authority.as_str().contains('@') {
+        return None;
+    }
 
     Some(bare(authority.host()))
 }
 
-/// `host` as it is compared: in lower case, an IPv6 address without its brackets, a name without the dot that may
-/// end it.
+/// `host` as it is compared: in lower case, an IPv6 address without its brackets, a name without the one dot that
+/// may end it.
 fn bare(host: &str) -> String {
-    host.trim_start_matches('[')
-        .trim_end_matches(']')
-        .trim_end_matches('.')
-        .to_ascii_lowercase()
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+
+    host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase()
+}
+
+/// `host` without the port after it, as in `mcp.example.com:8443` or `[::1]:8443`.
+fn without_port(host: &str) -> &str {
+    match host.strip_prefix('[') {
+        Some(_) => host
+            .split_once(']')
+            .map_or(host, |(address, _)| &host[..=address.len()]),
+        None if host.matches(':').count() == 1 => host.split(':').next().unwrap_or(host),
+        None => host,
+    }
 }
 
 /// Whether `trusted`, a name or `*.` and a name for its subdomains, covers `host`.
@@ -83,7 +128,7 @@ mod tests {
     }
 
     fn admitted(hosts: &TrustedHosts, headers: &HeaderMap) -> bool {
-        hosts.admit(headers, &Uri::from_static("/mcp"), APP_URL)
+        hosts.admit(headers, &Uri::from_static("/mcp"), APP_URL).is_ok()
     }
 
     #[test]
@@ -115,6 +160,8 @@ mod tests {
             host(&[b"app.example", b"elsewhere.example"]),
             host(&[b"app.example\xff"]),
             host(&[b"app example"]),
+            host(&[b"elsewhere@app.example"]),
+            host(&[b"app.example.."]),
             host(&[b""]),
             HeaderMap::new(),
         ] {
@@ -126,27 +173,53 @@ mod tests {
     fn without_a_host_header_the_authority_counts_as_http2_sends_it() {
         let none = TrustedHosts::default();
 
-        assert!(none.admit(&HeaderMap::new(), &Uri::from_static("https://app.example/mcp"), APP_URL));
-        assert!(!none.admit(
-            &HeaderMap::new(),
-            &Uri::from_static("https://elsewhere.example/mcp"),
-            APP_URL
-        ));
-        assert!(!none.admit(
-            &host(&[b"elsewhere.example"]),
-            &Uri::from_static("https://app.example/mcp"),
-            APP_URL
-        ));
+        let admitted = |headers: &HeaderMap, uri| none.admit(headers, &Uri::from_static(uri), APP_URL).is_ok();
+
+        assert!(admitted(&HeaderMap::new(), "https://app.example/mcp"));
+        assert!(!admitted(&HeaderMap::new(), "https://elsewhere.example/mcp"));
+        assert!(!admitted(&HeaderMap::new(), "https://elsewhere@app.example/mcp"));
+        assert!(!admitted(&host(&[b"elsewhere.example"]), "https://app.example/mcp"));
+    }
+
+    #[test]
+    fn a_host_a_trusted_proxy_forwards_counts_instead_of_the_one_it_asked() {
+        let none = TrustedHosts::default();
+        let forwarded = |value: &'static str| {
+            let mut headers = host(&[b"app-internal:8000"]);
+            headers.insert("x-forwarded-host", HeaderValue::from_static(value));
+            headers
+        };
+
+        assert!(admitted(&none, &forwarded("app.example")));
+        assert!(admitted(&none, &forwarded("app.example:443, proxy.internal")));
+        assert!(!admitted(&none, &forwarded("elsewhere.example")));
+        assert!(!admitted(&none, &forwarded("")));
+        assert!(!admitted(&none, &host(&[b"app-internal:8000"])));
+    }
+
+    #[test]
+    fn a_refusal_names_the_host_it_refused() {
+        let none = TrustedHosts::default();
+
+        assert_eq!(
+            none.admit(&host(&[b"Elsewhere.example:80"]), &Uri::from_static("/mcp"), APP_URL),
+            Err(Some("elsewhere.example".to_owned()))
+        );
+        assert_eq!(
+            none.admit(&HeaderMap::new(), &Uri::from_static("/mcp"), APP_URL),
+            Err(None)
+        );
     }
 
     #[test]
     fn trusted_hosts_are_names_or_every_subdomain_of_one() {
-        let trusted = TrustedHosts::new(["MCP.example.org", "*.tenants.example"]);
+        let trusted = TrustedHosts::new(["MCP.example.org:8443", "*.tenants.example", "[::2]:8443"]);
 
         for admitted_host in [
             &b"mcp.example.org"[..],
             b"a.tenants.example",
             b"a.b.tenants.example:8443",
+            b"[::2]",
         ] {
             assert!(admitted(&trusted, &host(&[admitted_host])), "{admitted_host:?}");
         }
@@ -158,5 +231,13 @@ mod tests {
         ] {
             assert!(!admitted(&trusted, &host(&[refused])), "{refused:?}");
         }
+    }
+
+    #[test]
+    fn a_star_trusts_every_host_as_in_the_framework() {
+        let every = TrustedHosts::new(["mcp.example.org", "*"]);
+
+        assert!(admitted(&every, &host(&[b"anything.example"])));
+        assert!(!admitted(&every, &host(&[b"app.example", b"app.example"])));
     }
 }

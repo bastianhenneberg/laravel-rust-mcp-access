@@ -234,7 +234,7 @@ Besides the pages for the tokens, the log and the settings, `vendor/mcp-access/c
 - The token is checked by the API tokens, with their limits: at most 30 failed tokens a minute per address and 100 looked up at once, a token in the URL or more than one `Authorization` header refused. A missing token gets `401` with `WWW-Authenticate: Bearer`; a wrong or expired one, or one whose holder may no longer use MCP, `401` with `Bearer error="invalid_token"`, the same for every reason.
 - A request over a limit gets `429` with `Retry-After` and, as its body, a JSON-RPC error with code `-32000`, a message such as "Too many attempts. Try again in 2 seconds." and the seconds as `data.retryAfter`, so clients that only read the body know how long to wait too. MCP leaves the body of an HTTP error open.
 - A holder's tokens make up to 50 requests a minute together, the whole minute at once if need be; past that they get `429` with `Retry-After`, the seconds until it may go on. Bodies are limited to 256 KB, and a browser's request from another origin gets `403`.
-- A request whose `Host` names neither the host in `APP_URL` nor `localhost`, `127.0.0.1` or `::1` gets `403`, in every environment, before anyone signs in: a page on another site that points its name at the server (DNS rebinding) is refused. Name more hosts with `.trust_hosts(["mcp.example.com", "*.example.org"])`, as the framework's `trust_hosts` writes them.
+- A request whose `Host` names neither the host in `APP_URL` nor `localhost`, `127.0.0.1` or `::1` gets `403`, in every environment, before anyone signs in: a page on another site that points its name at the server (DNS rebinding) is refused. Name more hosts with `.trust_hosts(["mcp.example.com", "*.example.org"])`, as for the framework's `trust_hosts`: a name, `*.` and a name for its subdomains, or `*` for every host; a port is left out, and a name outside ASCII is written in Punycode (`xn--…`), as clients send it. Behind a proxy the framework trusts (`trust_proxies`), the host it forwards counts. A refused request is logged with its host, as a warning.
 - A tool the token may not use answers exactly like one that doesn't exist.
 
 ### Signing in through OAuth
@@ -246,7 +246,7 @@ providers.add(McpAccessServiceProvider::<User>::new(tools()).authorized_by("http
 routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 ```
 
-The endpoint then publishes its metadata at `/.well-known/oauth-protected-resource/mcp` (RFC 9728), with the server and the scopes a client asks for to begin with, and a request without a working token gets `WWW-Authenticate: Bearer resource_metadata="…", scope="…"` with the same scopes. They are the abilities of the areas marked `.preselected()` and `mcp:write`, as MCP asks for the least a client needs: an area a person ticks on purpose, such as one for the administration, isn't named, and a client gets it only by asking for it, where its holder may give it. The server's tokens are bound to `resource()`, the endpoint's URL, and work nowhere else; the tokens people issue themselves keep working. Without `authorized_by` nothing of this exists.
+The endpoint then publishes its metadata at `/.well-known/oauth-protected-resource/mcp` (RFC 9728), with the server and the scopes a client asks for to begin with, and a request without a working token gets `WWW-Authenticate: Bearer resource_metadata="…", scope="…"` with the same scopes. They are the abilities of the areas marked `.preselected()` and `mcp:write`, as MCP asks for the least a client needs: an area a person ticks on purpose, such as one for the administration, isn't named, and a client gets it only by asking for it, where its holder may give it. Without any area marked `.preselected()`, the scope is `mcp:write` alone, and a client's token reaches no area until its holder ticks one. The server's tokens are bound to `resource()`, the endpoint's URL, and work nowhere else; the tokens people issue themselves keep working. Without `authorized_by` nothing of this exists.
 
 ## Tools
 
@@ -429,6 +429,10 @@ Timestamps are `string`, as serde sends them; a logged call's `arguments` are an
 ## Updating
 
 After `cargo update`, run `laravel mcp-access:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do. Then `laravel wayfinder:generate`, for their props.
+
+## Upgrading from 0.6
+
+Raise this dependency to `0.7`, and with `ui` run `laravel mcp-access:ui`. The endpoint now answers only for the host in `APP_URL`, `localhost`, `127.0.0.1` and `::1`, in every environment, and refuses every other host with `403` and a warning in the log that names it. If clients reach the endpoint under another name, name it with `.trust_hosts([...])`: a subdomain of `APP_URL`'s host (which the framework's `TrustHosts` allows), a name from your `middleware.trust_hosts`, a tunnel to a developer's machine (ngrok, cloudflared), or the name behind a proxy that rewrites `Host` without forwarding the original one in `X-Forwarded-Host` from a proxy you trust. Clients now ask for the abilities of the areas marked `.preselected()` and `mcp:write` only (see [Signing in through OAuth](#signing-in-through-oauth)).
 
 ## Upgrading from 0.5
 
