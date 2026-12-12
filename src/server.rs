@@ -23,7 +23,7 @@ use serde_json::{Map, Value};
 
 use crate::area::{McpArea, McpHolder, WRITE};
 use crate::audit::{self, Outcome, SecretFields};
-use crate::host::TrustedHosts;
+use crate::host::{Refused, TrustedHosts};
 use crate::notice::Notice;
 use crate::oversight::Holder;
 use crate::resource::{AuthorizationServer, challenge, resource};
@@ -62,12 +62,18 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
     };
     let config = laravel::config();
     let trusted_hosts = laravel::resolve::<TrustedHosts>().await?;
-    if let Err(named) = trusted_hosts.admit(request.headers(), request.uri(), &config.section::<App>().url) {
-        tracing::warn!(
-            host = named.as_deref().unwrap_or_default(),
-            "The MCP endpoint refused a request for a host other than APP_URL's; name it with \
-             McpAccessServiceProvider::trust_hosts if clients reach the endpoint there."
-        );
+    if let Err(refused) = trusted_hosts.admit(request.headers(), request.uri(), &config.section::<App>().url) {
+        match refused {
+            Refused::Host(host) => tracing::warn!(
+                host,
+                "The MCP endpoint refused a request for a host other than APP_URL's; name it with \
+                 McpAccessServiceProvider::trust_hosts if clients reach the endpoint there."
+            ),
+            Refused::Unreadable => tracing::warn!(
+                "The MCP endpoint refused a request whose host it can't read: none, Host sent twice, one with user \
+                 info, or an unreadable X-Forwarded-Host."
+            ),
+        }
         return Ok((StatusCode::FORBIDDEN, "The MCP endpoint doesn't answer for this host.").into_response());
     }
     if !same_origin(request.headers(), laravel::url::to("/").trim_end_matches('/')) {

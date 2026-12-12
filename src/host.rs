@@ -28,6 +28,15 @@ impl Default for TrustedHosts {
     }
 }
 
+/// Why a request doesn't reach the endpoint, for the log.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Refused {
+    /// It names no host that can be read: none, `Host` twice, one with user info, or an unreadable forwarded one.
+    Unreadable,
+    /// It names this host, which isn't the application's, a loopback one or a trusted one.
+    Host(String),
+}
+
 impl TrustedHosts {
     /// `hosts` as the framework's `trust_hosts` takes them: `*` trusts every host, the case doesn't count, and a
     /// port, which the framework's list never matches, is left out here.
@@ -41,10 +50,10 @@ impl TrustedHosts {
     }
 
     /// Whether a request with `headers` to `uri` names the host of `app_url`, a loopback one or a trusted one. The
-    /// port doesn't count. The host it names, if any, comes with the answer, for the log of a refusal.
-    pub(crate) fn admit(&self, headers: &HeaderMap, uri: &Uri, app_url: &str) -> Result<(), Option<String>> {
+    /// port doesn't count.
+    pub(crate) fn admit(&self, headers: &HeaderMap, uri: &Uri, app_url: &str) -> Result<(), Refused> {
         let Some(named) = named_host(headers, uri) else {
-            return Err(None);
+            return Err(Refused::Unreadable);
         };
         let own = app_url.parse::<Uri>().ok().and_then(|url| url.host().map(bare));
         let admitted = match self {
@@ -56,7 +65,7 @@ impl TrustedHosts {
             }
         };
 
-        if admitted { Ok(()) } else { Err(Some(named)) }
+        if admitted { Ok(()) } else { Err(Refused::Host(named)) }
     }
 }
 
@@ -92,12 +101,13 @@ fn bare(host: &str) -> String {
 
 /// `host` without the port after it, as in `mcp.example.com:8443` or `[::1]:8443`.
 fn without_port(host: &str) -> &str {
-    match host.strip_prefix('[') {
-        Some(_) => host
-            .split_once(']')
-            .map_or(host, |(address, _)| &host[..=address.len()]),
-        None if host.matches(':').count() == 1 => host.split(':').next().unwrap_or(host),
-        None => host,
+    if host.starts_with('[') {
+        let closing_bracket = host.find(']').map_or(host.len(), |at| at + 1);
+        return &host[..closing_bracket];
+    }
+    match host.split_once(':') {
+        Some((name, port)) if !port.contains(':') => name,
+        _ => host,
     }
 }
 
@@ -115,7 +125,7 @@ fn covers(trusted: &str, host: &str) -> bool {
 mod tests {
     use laravel::axum::http::{HeaderMap, HeaderValue, Uri};
 
-    use super::TrustedHosts;
+    use super::{Refused, TrustedHosts};
 
     const APP_URL: &str = "https://app.example";
 
@@ -203,11 +213,15 @@ mod tests {
 
         assert_eq!(
             none.admit(&host(&[b"Elsewhere.example:80"]), &Uri::from_static("/mcp"), APP_URL),
-            Err(Some("elsewhere.example".to_owned()))
+            Err(Refused::Host("elsewhere.example".to_owned()))
         );
         assert_eq!(
-            none.admit(&HeaderMap::new(), &Uri::from_static("/mcp"), APP_URL),
-            Err(None)
+            none.admit(
+                &host(&[b"app.example", b"app.example"]),
+                &Uri::from_static("/mcp"),
+                APP_URL
+            ),
+            Err(Refused::Unreadable)
         );
     }
 
