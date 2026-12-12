@@ -1134,6 +1134,15 @@ async fn the_applications_own_pages_may_call(app: Application) -> laravel::Resul
         .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
         .await
         .assert_ok();
+    app.post("/mcp")
+        .header("authorization", format!("Bearer {token}"))
+        .header("origin", "https://elsewhere.example")
+        .header("mcp-protocol-version", "2025-11-25")
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
+        .await
+        .assert_forbidden()
+        .assert_header("content-type", "application/json")
+        .assert_exact_json(turned_away("origin"));
 
     Ok(())
 }
@@ -1376,6 +1385,16 @@ fn ping_at(app: &Application, host: &str, token: &str) -> laravel::testing::Test
         .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
 }
 
+/// A refusal before anything of the request is read, as MCP's transport allows it for a refused origin: a JSON-RPC
+/// error without the request's `id`.
+fn turned_away(what: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": null,
+        "error": { "code": -32000, "message": format!("The MCP endpoint doesn't answer for this {what}.") },
+    })
+}
+
 // A page on another site that points its name at the server (DNS rebinding) names that site in `Host`: it is refused
 // before anything else, whatever token it brings, and a forwarded host changes nothing.
 #[laravel::test(app = trusting_another_host)]
@@ -1391,7 +1410,8 @@ async fn only_the_applications_own_a_trusted_or_a_loopback_host_reaches_the_endp
         ping_at(&app, host, &token)
             .await
             .assert_forbidden()
-            .assert_see("The MCP endpoint doesn't answer for this host.");
+            .assert_header("content-type", "application/json")
+            .assert_exact_json(turned_away("host"));
     }
     ping_at(&app, "elsewhere.example", &token)
         .header("origin", "https://elsewhere.example")

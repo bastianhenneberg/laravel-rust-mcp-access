@@ -4,7 +4,7 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use laravel::axum::body::Body;
 use laravel::axum::http::HeaderMap;
-use laravel::axum::http::header::RETRY_AFTER;
+use laravel::axum::http::header::{RETRY_AFTER, WWW_AUTHENTICATE};
 use laravel::axum::http::request::Parts;
 use laravel::config::app::App;
 use laravel::db;
@@ -26,7 +26,7 @@ use crate::audit::{self, Outcome, SecretFields};
 use crate::host::{Refused, TrustedHosts};
 use crate::notice::Notice;
 use crate::oversight::Holder;
-use crate::resource::{AuthorizationServer, challenge, resource};
+use crate::resource::{self, AuthorizationServer, NEEDS_WRITE, challenge, insufficient_scope};
 use crate::settings::{AreaState, McpSettings};
 use crate::token::{self, Client};
 use crate::tool::{McpRequest, Tool, Tools};
@@ -74,10 +74,10 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
                  one with user info, or an unreadable X-Forwarded-Host."
             ),
         }
-        return Ok((StatusCode::FORBIDDEN, "The MCP endpoint doesn't answer for this host.").into_response());
+        return Ok(turned_away("The MCP endpoint doesn't answer for this host."));
     }
     if !same_origin(request.headers(), laravel::url::to("/").trim_end_matches('/')) {
-        return Ok(StatusCode::FORBIDDEN.into_response());
+        return Ok(turned_away("The MCP endpoint doesn't answer for this origin."));
     }
 
     let id = message
@@ -88,7 +88,7 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
     let server = laravel::resolve::<AuthorizationServer>().await?;
     let Authentication {
         token, holder: user, ..
-    } = match authenticate_for::<U>(&request, &resource()).await {
+    } = match authenticate_for::<U>(&request, &resource::resource()).await {
         Ok(Ok(authenticated)) => authenticated,
         Ok(Err(rejection)) => return Err(challenge::<U::Area>(rejection, &server)),
         Err(error) => match error.downcast_ref::<TooManyAttempts>() {
@@ -124,7 +124,10 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
         }
     }
 
+    let may_step_up = !token.can(WRITE) && resource::may_step_up(&token, &server) && user.may_grant(&WRITE).await?;
+
     let session = Session {
+        may_step_up,
         user,
         reached,
         switched_off,
@@ -141,6 +144,9 @@ struct Session<U: McpHolder + 'static> {
     user: U,
     /// The areas the token reaches, whether switched on or not.
     reached: Vec<U::Area>,
+    /// Whether the token only reads but its client may sign in again to write, so the tools that write are offered
+    /// and calling one asks for [`WRITE`].
+    may_step_up: bool,
     /// The tools that aren't there right now, by name.
     switched_off: Vec<&'static str>,
     settings: McpSettings,
@@ -188,23 +194,32 @@ impl<U: McpHolder + 'static> Session<U> {
             "ping" => Ok(Value::Object(Map::new())),
             "tools/list" => Ok(to_value(&listed(self.list(), stateless))),
             "tools/call" => self.call(params).await,
-            _ => Err(ErrorData::new(ErrorCode::METHOD_NOT_FOUND, "Method not found", None)),
+            _ => Err(Unanswered::Error(ErrorData::new(
+                ErrorCode::METHOD_NOT_FOUND,
+                "Method not found",
+                None,
+            ))),
         };
 
         match answer {
             Ok(result) => success(stateless, &id, result),
-            Err(data) if stateless && data.code == ErrorCode::METHOD_NOT_FOUND => {
+            Err(Unanswered::NeedsWrite) => error(
+                StatusCode::FORBIDDEN,
+                &id,
+                &ErrorData::new(ErrorCode(REFUSED), NEEDS_WRITE, None),
+            )
+            .with_header(WWW_AUTHENTICATE, insufficient_scope(self.request.token())),
+            Err(Unanswered::Error(data)) if stateless && data.code == ErrorCode::METHOD_NOT_FOUND => {
                 error(StatusCode::NOT_FOUND, &id, &data)
             }
-            Err(data) => error(StatusCode::OK, &id, &data),
+            Err(Unanswered::Error(data)) => error(StatusCode::OK, &id, &data),
         }
     }
 
     /// The tools this token may use: within its areas, which its holder may still reach and grant and which are switched
-    /// on, and only reading unless it may write and the area is fully on.
+    /// on, and only reading unless the area is fully on and the token may write, or may [step up](Self::may_step_up).
     fn usable(&self) -> Vec<&Arc<dyn Tool<U>>> {
-        let token = self.request.token();
-        let writes = token.can(WRITE);
+        let writes = self.request.token().can(WRITE) || self.may_step_up;
         let reached: Vec<(U::Area, bool)> = self
             .reached
             .iter()
@@ -242,15 +257,19 @@ impl<U: McpHolder + 'static> Session<U> {
             .collect()
     }
 
-    async fn call(&self, params: Value) -> Result<Value, ErrorData> {
+    async fn call(&self, params: Value) -> Result<Value, Unanswered> {
         let called: CallToolRequestParams =
             serde_json::from_value(params).map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
         let name = called.name.as_ref();
         let arguments = called.arguments.map_or(Value::Null, Value::Object);
         // A tool this token may not use answers like one that doesn't exist...
         let Some(tool) = self.usable().into_iter().find(|tool| tool.name() == name) else {
-            return Err(ErrorData::invalid_params(format!("Unknown tool: {name}"), None));
+            return Err(ErrorData::invalid_params(format!("Unknown tool: {name}"), None).into());
         };
+        if tool.effect().writes() && self.request.token().cant(WRITE) {
+            tracing::info!(tool = name, "an MCP client is asked to sign in again to allow writing");
+            return Err(Unanswered::NeedsWrite);
+        }
 
         if !tool.effect().writes() {
             let done = tool.call(&self.user, arguments, &self.request).await;
@@ -329,6 +348,21 @@ impl<U: McpHolder + 'static> Session<U> {
     fn notice(&self, notice: Notice) -> Value {
         let text = self.user.translate(notice);
         to_value(&CallToolResult::error(vec![ContentBlock::text(text)]))
+    }
+}
+
+/// Why a request gets no result.
+enum Unanswered {
+    /// The protocol's error, as a JSON-RPC error.
+    Error(ErrorData),
+    /// The tool writes and the token may only read until its client signs in again: `403` with the scope to ask for
+    /// (MCP authorization, step-up).
+    NeedsWrite,
+}
+
+impl From<ErrorData> for Unanswered {
+    fn from(data: ErrorData) -> Self {
+        Self::Error(data)
     }
 }
 
@@ -540,7 +574,7 @@ fn error(status: StatusCode, id: &Value, data: &ErrorData) -> Response {
 fn throttled(limited: &TooManyAttempts, id: &Value, translate: impl Fn(Notice) -> String) -> Response {
     let seconds = seconds_to_wait(limited);
     let data = ErrorData::new(
-        ErrorCode(TOO_MANY_REQUESTS),
+        ErrorCode(REFUSED),
         waiting(Some(seconds), translate),
         Some(serde_json::json!({ "retryAfter": seconds })),
     );
@@ -553,8 +587,9 @@ fn throttled(limited: &TooManyAttempts, id: &Value, translate: impl Fn(Notice) -
         .with_header("x-ratelimit-reset", reset)
 }
 
-/// The code of a JSON-RPC error that asks to wait, among those JSON-RPC leaves to the server.
-const TOO_MANY_REQUESTS: i32 = -32000;
+/// The code of a JSON-RPC error by which the server turns a request away, among those JSON-RPC leaves to the server, as
+/// the MCP SDKs answer a refused host.
+const REFUSED: i32 = -32000;
 
 /// Whole seconds until the limit allows the next attempt, as `Retry-After` gives them.
 fn seconds_to_wait(limited: &TooManyAttempts) -> u64 {
@@ -568,6 +603,16 @@ fn seconds_to_wait(limited: &TooManyAttempts) -> u64 {
 /// What a client reads when it has to wait, in the holder's language.
 fn waiting(seconds: Option<u64>, translate: impl Fn(Notice) -> String) -> String {
     translate(seconds.map_or(Notice::TooManyAttempts, |seconds| Notice::TryAgainIn { seconds }))
+}
+
+/// A `403` before anything of the request is read: a JSON-RPC error without the request's `id`, as MCP's transport
+/// allows for a refused origin, and as the MCP SDKs answer a refused host.
+fn turned_away(message: &'static str) -> Response {
+    error(
+        StatusCode::FORBIDDEN,
+        &Value::Null,
+        &ErrorData::new(ErrorCode(REFUSED), message, None),
+    )
 }
 
 fn invalid_request() -> ErrorData {

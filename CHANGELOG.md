@@ -4,10 +4,38 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.8.0 – 2026-12-12
+
+A client signs in to read and asks for writing when a tool needs it. A minor release, as clients see three answers
+change.
+
+### Upgrading
+
+1. Raise this dependency to `0.8`, and with `ui` run `laravel mcp-access:ui`. Nothing in the application's code
+   changes.
+2. With `authorized_by`, clients that sign in from now on start without `mcp:write`. Claude Code asks for it by itself
+   when it calls a tool that writes; Codex ends such a call with "Insufficient scope" unless it asked for the
+   metadata's scopes, which still name `mcp:write`, or signs in again with `--scopes`. Tokens issued before keep
+   their abilities.
+
+### Security
+
+- With `authorized_by`, the `WWW-Authenticate` of a request without a working token names the areas marked
+  `.preselected()` to read them, no longer `mcp:write`, as the MCP authorization specification asks for the least a
+  client needs. A token bound to the endpoint without `mcp:write` lists the tools that write in an area that is fully
+  on, where its holder may grant `mcp:write`, and calling one answers `403` with `WWW-Authenticate: Bearer
+  error="insufficient_scope", scope="… mcp:write", resource_metadata="…", error_description="…"` (RFC 6750 §3.1) and
+  a JSON-RPC error for the request's `id`, without running the tool. The client signs in again, its holder consents
+  to writing, and it calls the tool once more (MCP authorization, step-up). A token issued on a page keeps what it was
+  given. The protected resource metadata still names `mcp:write` among the scopes a client may ask for at once.
 
 ### Changed
 
+- A refused host or origin answers `403` with a JSON-RPC error without an `id`,
+  `{"jsonrpc":"2.0","id":null,"error":{"code":-32000,"message":"…"}}`, as MCP's transport allows for a refused origin
+  and the MCP SDKs answer a refused host. A refused host answered with text before, a refused origin with an empty
+  body.
+- Without an area marked `.preselected()`, the challenge names no scope; it named `mcp:write` alone.
 - A request refused for a host that can't be read, such as `Host` sent twice or one that isn't a name, is logged as
   unreadable instead of with an empty host. The README says so.
 

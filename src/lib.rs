@@ -132,7 +132,9 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
     /// The endpoint then publishes its metadata at `/.well-known/oauth-protected-resource/mcp` (RFC 9728), and a
     /// request without a working token is told where it is, and which scopes to ask for, in `WWW-Authenticate`. The
     /// server issues tokens of `laravel-rust-api-tokens` bound to [`resource`], which work here and nowhere else;
-    /// the tokens holders issue themselves keep working.
+    /// the tokens holders issue themselves keep working. A client signs in to read, and is asked for [`WRITE`] by a
+    /// `403` with `error="insufficient_scope"` when it calls a tool that writes (RFC 6750 §3.1), where its holder may
+    /// give it.
     #[must_use]
     pub fn authorized_by(mut self, issuer: impl Into<String>) -> Self {
         self.authorization_server = resource::AuthorizationServer(Some(issuer.into()));
@@ -144,7 +146,8 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
     /// out; a name outside ASCII is written in Punycode, as clients send it.
     ///
     /// Unless set, the endpoint answers only for the host in `APP_URL` and the loopback ones (`localhost`, `127.0.0.1`,
-    /// `::1`), on any port, and refuses every other host with `403` and a warning in the log, in every environment, so
+    /// `::1`), on any port, and refuses every other host with `403`, a JSON-RPC error without an `id`, and a warning in
+    /// the log, in every environment, so
     /// that a page on another site that points its name at the server (DNS rebinding) can't reach the endpoint. Behind
     /// a proxy the framework trusts, the host it forwards counts.
     #[must_use]
