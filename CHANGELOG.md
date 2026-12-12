@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.7.0 – 2026-12-12
+
+The endpoint answers only for the application's own hosts. A minor release, as an endpoint reached under another name
+answers `403` after the update until the application names that host.
+
+### Upgrading
+
+1. Raise this dependency to `0.7`, and with `ui` run `laravel mcp-access:ui`.
+2. If clients reach the endpoint under a name other than the host in `APP_URL` and the loopback ones, name it with
+   `McpAccessServiceProvider::trust_hosts`: a subdomain of `APP_URL`'s host, which the framework's `TrustHosts`
+   allows, a name from `middleware.trust_hosts`, a tunnel to a developer's machine, or the name behind a proxy that
+   rewrites `Host` without forwarding the original one from a proxy the framework trusts. A refused request is logged
+   as a warning with its host.
+
+### Security
+
+- The endpoint answers only for the host in `APP_URL`, `localhost`, `127.0.0.1` and `::1`, on any port, and refuses
+  every other host with `403`, in every environment and before anyone signs in. A page on another site that points
+  its name at the server (DNS rebinding) sends that site's name as `Host` and as `Origin`; the check of the origin let
+  it through, as it compared the origin with a URL built from the request's own host. The endpoint reads the host
+  where the framework does, the one a trusted proxy forwards or else `Host`, but never falls back to another one: a
+  `Host` sent twice, or with user info in it, names none.
+
+### Added
+
+- `McpAccessServiceProvider::trust_hosts`, for an application the endpoint is reached at under more names, written
+  as for the framework's `trust_hosts`: `mcp.example.com`, `*.example.org` for its subdomains, or `*` for every host.
+
+### Changed
+
+- `WWW-Authenticate` and the protected resource metadata name the scopes a client asks for to begin with: the
+  abilities of the areas marked `.preselected()` and `mcp:write`, as the MCP authorization specification asks for
+  the least a client needs. Until now they named every area's ability, so every client asked for all of them, an
+  administration's among them. A client that asks for another area still gets it, where its holder may give it.
+
 ## 0.6.1 – 2026-12-11
 
 ### Fixed
