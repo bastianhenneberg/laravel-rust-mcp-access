@@ -70,8 +70,8 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
                  McpAccessServiceProvider::trust_hosts if clients reach the endpoint there."
             ),
             Refused::Unreadable => tracing::warn!(
-                "The MCP endpoint refused a request whose host it can't read: none, Host sent twice, one with user \
-                 info, or an unreadable X-Forwarded-Host."
+                "The MCP endpoint refused a request whose host it can't read: none, one it can't parse, Host sent twice, \
+                 one with user info, or an unreadable X-Forwarded-Host."
             ),
         }
         return Ok((StatusCode::FORBIDDEN, "The MCP endpoint doesn't answer for this host.").into_response());

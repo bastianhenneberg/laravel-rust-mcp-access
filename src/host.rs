@@ -31,7 +31,8 @@ impl Default for TrustedHosts {
 /// Why a request doesn't reach the endpoint, for the log.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Refused {
-    /// It names no host that can be read: none, `Host` twice, one with user info, or an unreadable forwarded one.
+    /// It names no host that can be read: none, one it can't parse, `Host` twice, one with user info, or an unreadable
+    /// forwarded one.
     Unreadable,
     /// It names this host, which isn't the application's, a loopback one or a trusted one.
     Host(String),
