@@ -11,6 +11,10 @@ All notable changes to this project are documented here. The format follows
 - Only `tools/list` and `tools/call` ask a holder whether they may grant `mcp:write`, which costs an application a
   query; `ping` and `initialize` no longer do.
 
+### Fixed
+
+- The English hint for a token's name is in US spelling, as every other text of the package: “recognize”.
+
 ### Documentation
 
 - The README says that tokens without `mcp:write` see the tools that write when their client may ask for writing.

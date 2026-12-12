@@ -16,7 +16,7 @@ const en = {
     'mcp-access.tokens.create_title': 'New MCP token',
     'mcp-access.tokens.create_description': 'The token is shown exactly once afterwards. Confirm with your password.',
     'mcp-access.tokens.name': 'Name',
-    'mcp-access.tokens.name_hint': 'How you will recognise it, such as “Claude Code laptop”.',
+    'mcp-access.tokens.name_hint': 'How you will recognize it, such as “Claude Code laptop”.',
     'mcp-access.tokens.expiry': 'Valid for',
     'mcp-access.tokens.days': ':count days',
     'mcp-access.tokens.write': 'Change things through MCP',

@@ -77,7 +77,7 @@ export type McpDirection = "asc" | "desc";
 export type McpHolderKey = string;
 
 /**
- * One page of a list, with the links to its neighbours keeping the filters and the sorting.
+ * One page of a list, with the links to its neighbors keeping the filters and the sorting.
  */
 export type McpPages = { 
 /**
