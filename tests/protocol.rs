@@ -224,6 +224,7 @@ async fn working_tokens_dont_count_as_failed_attempts(app: Application) -> larav
 
 #[laravel::test(app = common::create)]
 async fn a_token_whose_holder_is_gone_is_turned_away_like_a_guess(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
     let ada = User::named("Ada").await?;
     let token = ada.token(&[Area::Notes], Access::ReadWrite).await?;
     let added = call(&app, &token, "notes_add", json!({ "body": "Milk" })).await;
