@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.9.1 – 2026-12-13
+
+### Upgrading
+
+1. With `ui`, run `laravel mcp-access:ui` after raising the version: the pages' translation changed, and
+   `assert_ui_current` fails until the application's copy is the new one.
+
+### Fixed
+
+- A refused host or origin and a `429` send back the request's `id` only when it is text or a whole number, as the
+  session does; any other `id`, such as an object, an array or a number with a fraction, is answered with `null`.
+  Until now it came back as sent.
+- The pages take English for a language they have no texts in, whatever the locale is called. A locale named like a
+  property every JavaScript object has, such as `constructor`, broke the page.
+
 ## 0.9.0 – 2026-12-13
 
 Built on laravel-rust-api-tokens 0.6. The request to sign in again with writing reaches a client in its holder's
