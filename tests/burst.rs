@@ -4,6 +4,7 @@ mod common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use common::{Area, Overseers, User};
 use laravel::task;
@@ -193,11 +194,24 @@ async fn a_client_that_goes_away_during_its_lookup_leaves_its_place_free(app: Ap
 
     let gone = task::timeout(100.milliseconds(), ping(&app, &slow)).await.unwrap_err();
     assert!(gone.is::<task::TimedOut>());
-    task::sleep(100.milliseconds()).await;
 
-    // ...as does each lookup that ends...
-    assert_eq!(ping(&app, &ada).await, 200);
+    // The dropped request gives its place back in a task of its own, which a busy machine may run a while later. The
+    // clock stands still, so the minute that would hand the place out again on its own never passes: only giving it
+    // back lets Ada in, and so does each lookup that ends.
+    assert_eq!(first_answer_but_429(&app, &ada, Duration::from_secs(5)).await, 200);
     assert_eq!(ping(&app, &ada).await, 200);
 
     Ok(())
+}
+
+/// The first answer to `plain` that isn't `429`, asked again every few milliseconds until `within` has passed.
+async fn first_answer_but_429(app: &Application, plain: &str, within: Duration) -> u16 {
+    let deadline = Instant::now() + within;
+    loop {
+        let status = ping(app, plain).await;
+        if status != 429 || Instant::now() >= deadline {
+            return status;
+        }
+        task::sleep(20.milliseconds()).await;
+    }
 }
