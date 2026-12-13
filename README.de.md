@@ -439,9 +439,9 @@ Hebe diese Abhängigkeit auf `0.9`, im selben Schritt laravel-rust-api-tokens au
 
 1. Übersetze `mcp-access.needs_write` in jeder Sprache: Ein Client, der nur lesen darf und ein schreibendes Werkzeug aufruft, liest sie jetzt im JSON-RPC-Fehler in der Sprache seines Inhabers. `WWW-Authenticate` behält das Englische, denn sein `error_description` erlaubt nur ASCII.
 2. Ein eigenes `match` auf `Access`, `AreaState`, `Origin`, `Outcome`, `TokenStatus`, `TokenSort`, `ActionSort`, `Visible`, `Asking` oder `Revoked` braucht einen Zweig für das, was eine spätere Version dazubringt, etwa `_ => …`. `Direction` bleibt, wie es ist.
-3. `SecretFields` und `ListedToken::held_by` sind nicht mehr öffentlich: Gib geheime Felder wie bisher mit `secret_fields(..)` am Provider an. `MenuItem` ist das von laravel-rust-support, mit denselben Feldern.
+3. `SecretFields` und `ListedToken::held_by` sind nicht mehr öffentlich: Gib geheime Felder wie bisher mit `secret_fields(..)` am Provider an. `MenuItem` ist das von laravel-rust-support, mit denselben Feldern, aber `#[non_exhaustive]`: Baue eines mit `MenuItem::new(label, href, flag)` statt mit einem Struct-Literal, und gib einem Muster, das es zerlegt, ein `..`.
 4. Die Ressource, an die Tokens gebunden werden, ist `/mcp` unter `APP_URL`, egal welchen Host eine Anfrage nennt. Erreichen Clients den Endpunkt über `trust_hosts` unter einem anderen Namen und hat dein Autorisierungsserver Tokens an diesen Namen gebunden, hören diese Tokens auf zu wirken; ihre Clients melden sich neu an, jetzt für die Ressource unter `APP_URL`.
-5. Ein abgewiesener Host oder Origin antwortet mit der `id` der Anfrage in seinem JSON-RPC-Fehler, wie jeder andere Fehler des Endpunkts, statt mit `null`.
+5. Ein abgewiesener Host oder Origin antwortet mit der `id` der Anfrage in seinem JSON-RPC-Fehler, wie die `429` und die Fehler des Protokolls, statt mit `null`. Die `401`, die nach einem Token fragt, und die `404` eines abgeschalteten Endpunkts sind keine JSON-RPC-Antworten und tragen keine `id`.
 
 ## Von 0.7 aktualisieren
 

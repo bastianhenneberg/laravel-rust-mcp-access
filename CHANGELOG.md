@@ -7,8 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## 0.9.0 – 2026-12-13
 
 Built on laravel-rust-api-tokens 0.6. The request to sign in again with writing reaches a client in its holder's
-language, every refusal carries the request's `id`, and the resource tokens are bound to no longer follows the host a
-request names.
+language, a refused host or origin answers with the request's `id` as the `429` and the protocol's errors do, and the
+resource tokens are bound to no longer follows the host a request names.
 
 ### Upgrading
 
@@ -28,7 +28,8 @@ clients in again whose tokens were bound to another host than `APP_URL`'s.
   endpoint's other errors do; the status and the log stay as they were.
 - The public enums are `#[non_exhaustive]`, except `Direction`, which has its two directions for good.
 - `SecretFields` and `ListedToken::held_by`, which only the package itself uses, are no longer public.
-- `MenuItem` is laravel-rust-support's, and the package's messages are declared with its `messages!`.
+- `MenuItem` is laravel-rust-support's, with the same fields but `#[non_exhaustive]`: build one with
+  `MenuItem::new(label, href, flag)`. The package's messages are declared with its `messages!`.
 - A misdeclared area or tool stops the boot with an error whose text only the log and the console show. A client of a
   router that boots at its first request got the text as the message of its `500` even without debug mode.
 - The pages' dialog that asks before revoking is an `alertdialog` for assistive technology. The language of a locale

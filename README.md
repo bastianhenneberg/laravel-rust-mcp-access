@@ -439,9 +439,9 @@ Raise this dependency to `0.9`, with laravel-rust-api-tokens `0.6` in the same s
 
 1. Translate `mcp-access.needs_write` in each language: a client that may only read and calls a tool that writes now reads it in its holder's language in the JSON-RPC error. `WWW-Authenticate` keeps the English, as its `error_description` allows ASCII only.
 2. A `match` of your own on `Access`, `AreaState`, `Origin`, `Outcome`, `TokenStatus`, `TokenSort`, `ActionSort`, `Visible`, `Asking` or `Revoked` needs an arm for what a later version adds, such as `_ => …`. `Direction` stays as it is.
-3. `SecretFields` and `ListedToken::held_by` are no longer public: give secret fields with `secret_fields(..)` on the provider, as before. `MenuItem` is laravel-rust-support's, with the same fields.
+3. `SecretFields` and `ListedToken::held_by` are no longer public: give secret fields with `secret_fields(..)` on the provider, as before. `MenuItem` is laravel-rust-support's, with the same fields, but `#[non_exhaustive]`: build one with `MenuItem::new(label, href, flag)` instead of a struct literal, and give a pattern that takes it apart a `..`.
 4. The resource tokens are bound to is `APP_URL`'s `/mcp`, whatever host a request names. An application whose clients reach the endpoint under another name, through `trust_hosts`, and whose authorization server bound tokens to that name: those tokens stop working, and their clients sign in again, now for `APP_URL`'s resource.
-5. A refused host or origin answers with the request's `id` in its JSON-RPC error, as every other error of the endpoint does, instead of `null`.
+5. A refused host or origin answers with the request's `id` in its JSON-RPC error, as the `429` and the protocol's errors do, instead of `null`. The `401` that asks for a token and the `404` of a switched-off endpoint are no JSON-RPC answers and carry no `id`.
 
 ## Upgrading from 0.7
 
