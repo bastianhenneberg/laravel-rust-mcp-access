@@ -16,7 +16,7 @@ const STATE_NAMES: Record<McpAreaState, MessageKey> = {
     off: 'mcp-access.settings.states.off',
 };
 
-// Every switch saves at once, so there is no form to submit...
+// Every switch saves at once, so there is no form to submit.
 export default function Settings({ enabled, areas, states, action }: PageProps<'vendor/mcp-access/Settings'>) {
     const { t, label } = useTranslation();
     const { url } = usePage();

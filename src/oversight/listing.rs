@@ -8,6 +8,8 @@ use laravel::time::Timestamp;
 use laravel::time::civil::Date;
 use serde::{Deserialize, Serialize};
 
+// Unlike the package's other enums it is exhaustive: a list is sorted one way or the other, and a `match` on it may
+// name both.
 /// Which way a list is sorted, as `direction` in the URL.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpDirection"))]
@@ -32,7 +34,7 @@ impl Direction {
 /// One page of a list, with the links to its neighbors keeping the filters and the sorting.
 #[derive(Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpPages"))]
-pub(crate) struct Pages {
+pub(crate) struct PageLinks {
     /// The page shown, from 1.
     current: u64,
     last: u64,
@@ -42,12 +44,12 @@ pub(crate) struct Pages {
     next: Option<String>,
 }
 
-impl Pages {
+impl PageLinks {
     /// The pages of `found`, which must not lie beyond the last one: such a page is not found.
     pub(crate) fn of<T>(found: Paginator<T>) -> laravel::Result<(Self, Vec<T>)> {
         laravel::abort_if(found.current_page() > found.last_page(), 404)?;
         let found = found.with_query_string();
-        let pages = Pages {
+        let pages = Self {
             current: found.current_page(),
             last: found.last_page(),
             total: found.total(),

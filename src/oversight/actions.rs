@@ -10,7 +10,7 @@ use laravel::time::civil::Date;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::listing::{self, Direction, Pages};
+use super::listing::{self, Direction, PageLinks};
 use super::tokens::{Choice, HolderKey};
 use super::{Administration, Asking, Holder, Visible, WritingTools};
 use crate::{McpAction, Origin, Outcome};
@@ -22,6 +22,7 @@ const PER_PAGE: u64 = 50;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpActionSort"))]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ActionSort {
     /// When it happened.
     #[default]
@@ -101,7 +102,7 @@ async fn within(visible: Condition, filter: &ActionFilter) -> laravel::Result<Pa
     if let Some(outcome) = filter.outcome {
         query = query.filter(McpAction::outcome.eq(outcome));
     }
-    // A day beyond the last moment a timestamp holds: nothing happened from then on, and everything up to then...
+    // A day beyond the last moment a timestamp holds: nothing happened from then on, and everything up to then.
     if let Some(from) = filter.from {
         query = match listing::start_of(from) {
             Some(start) => query.filter(McpAction::created_at.ge(start)),
@@ -212,7 +213,7 @@ struct Asked {
 struct Listed {
     /// The entries on this page, newest first unless asked otherwise.
     actions: Vec<ListedAction>,
-    pages: Pages,
+    pages: PageLinks,
     /// What the log is narrowed to and sorted by.
     query: Asked,
     /// Everyone in the log the person asking may see, by the name they had last, gone accounts included.
@@ -235,45 +236,9 @@ struct Listed {
 pub async fn index(Query(filter): Query<ActionFilter>, request: Request) -> laravel::Result<Response> {
     let administration = laravel::resolve::<Administration>().await?;
     let visible = administration.0.visible(&request).await?.condition();
-    let (pages, found) = Pages::of(within(visible.clone(), &filter).await?)?;
+    let (pages, found) = PageLinks::of(within(visible.clone(), &filter).await?)?;
 
-    // Only accounts still there have a page to link to...
-    let present = administration
-        .0
-        .describe(
-            &request,
-            found
-                .iter()
-                .map(|action| Holder::new(&action.holder_type, action.holder_id))
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect(),
-            Asking::Names,
-        )
-        .await?;
-    let made_in_browser: Vec<Holder> = found
-        .iter()
-        .filter_map(|action| match action.origin() {
-            Origin::Browser { by, .. } => Some(by),
-            Origin::Token { .. } | Origin::Unrecorded => None,
-        })
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let by = if made_in_browser.is_empty() {
-        HashMap::new()
-    } else {
-        administration.0.made_by(&request, made_in_browser).await?
-    };
-    let actions = found
-        .into_iter()
-        .map(|action| {
-            let holder = Holder::new(&action.holder_type, action.holder_id);
-            let href = present.get(&holder).and_then(|owner| owner.href.clone());
-            let kind = administration.0.kind_label(&holder.kind);
-            ListedAction::with(action, href, kind, &by)
-        })
-        .collect();
+    let actions = listed(&administration, &request, found).await?;
 
     let holders = holder_choices(&administration, visible.clone()).await?;
     let tokens = match filter.holder() {
@@ -309,6 +274,53 @@ pub async fn index(Query(filter): Query<ActionFilter>, request: Request) -> lara
     }
 
     Ok(Json(listed).into_response())
+}
+
+/// The entries of a page as it lists them: with a link to the holder while they are still there, and who acted in the
+/// browser, asked about at once.
+async fn listed(
+    administration: &Administration,
+    request: &Request,
+    found: Vec<McpAction>,
+) -> laravel::Result<Vec<ListedAction>> {
+    // Only accounts still there have a page to link to.
+    let present = administration
+        .0
+        .describe(
+            request,
+            found
+                .iter()
+                .map(|action| Holder::new(&action.holder_type, action.holder_id))
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect(),
+            Asking::Names,
+        )
+        .await?;
+    let made_in_browser: Vec<Holder> = found
+        .iter()
+        .filter_map(|action| match action.origin() {
+            Origin::Browser { by, .. } => Some(by),
+            Origin::Token { .. } | Origin::Unrecorded => None,
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let by = if made_in_browser.is_empty() {
+        HashMap::new()
+    } else {
+        administration.0.made_by(request, made_in_browser).await?
+    };
+
+    Ok(found
+        .into_iter()
+        .map(|action| {
+            let holder = Holder::new(&action.holder_type, action.holder_id);
+            let href = present.get(&holder).and_then(|owner| owner.href.clone());
+            let kind = administration.0.kind_label(&holder.kind);
+            ListedAction::with(action, href, kind, &by)
+        })
+        .collect())
 }
 
 /// Everyone in the log `visible` keeps, by the name of their latest entry.

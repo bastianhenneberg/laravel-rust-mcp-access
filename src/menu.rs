@@ -2,21 +2,10 @@
 
 use laravel::feature::{self, Feature as _};
 use laravel::prelude::*;
-use serde::Serialize;
 
 use crate::switch::endpoint;
 
-/// A page of the package an application may list in its menu.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct MenuItem {
-    /// The key of its name in the package's wording, such as `mcp-access.settings.title`.
-    pub label: &'static str,
-    /// Where it is, as the application mounted [`admin_routes`](crate::admin_routes) or
-    /// [`settings_routes`](crate::settings_routes).
-    pub href: String,
-    /// The stored name of the flag that switches MCP, `mcp-access`: [`endpoint`](crate::endpoint).
-    pub flag: &'static str,
-}
+pub use laravel_rust_support::MenuItem;
 
 /// The pages of the package the application mounted, in menu order.
 ///
@@ -45,14 +34,11 @@ pub async fn menu() -> laravel::Result<Vec<MenuItem>> {
         vec![settings]
     };
 
-    Ok(pages
-        .into_iter()
-        .filter_map(|(label, href)| {
-            Some(MenuItem {
-                label,
-                href: href.ok()?,
-                flag: endpoint::NAME,
-            })
-        })
+    // A page whose routes the application didn't mount has no URL, and isn't listed: an application may mount
+    // `settings_routes` without `admin_routes`, so the route's error here means "not mounted", not a fault.
+    let mounted = pages.into_iter().filter_map(|(label, href)| Some((label, href.ok()?)));
+
+    Ok(mounted
+        .map(|(label, href)| MenuItem::new(label, href, endpoint::NAME))
         .collect())
 }

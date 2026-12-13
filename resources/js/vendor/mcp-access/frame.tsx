@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input';
 import { useTranslation } from './i18n';
 
 // The frame of the package's pages and sections: a header across the full width, form sections with their
-// title and explanation on the left and the fields on the right, and the few pieces they share...
+// title and explanation on the left and the fields on the right, and the few pieces they share.
 export function PageHeader({
     title,
     description,
@@ -73,7 +73,7 @@ export function FormActions({ children }: { children: ReactNode }) {
 }
 
 // Asks before a change, as a form of its own so Enter confirms. The dialog renders in a portal, yet React
-// bubbles its submit along the component tree to any form the dialog sits in, so it stops there...
+// bubbles its submit along the component tree to any form the dialog sits in, so it stops there.
 export function ConfirmDialog({
     open,
     title,
@@ -107,7 +107,10 @@ export function ConfirmDialog({
 
     return (
         <Dialog open={open} onOpenChange={(isOpen) => !isOpen && !processing && onCancel()}>
-            <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col">
+            <DialogContent
+                role={destructive ? 'alertdialog' : 'dialog'}
+                className="flex max-h-[calc(100dvh-2rem)] flex-col"
+            >
                 <form onSubmit={submit} className="flex min-h-0 flex-col gap-6">
                     <DialogHeader>
                         <DialogTitle>{title}</DialogTitle>
@@ -136,7 +139,7 @@ export function ConfirmDialog({
     );
 }
 
-// The own password, asked again before a token is made...
+// The own password, asked again before a token is made.
 export function PasswordField({
     id,
     label,
@@ -167,7 +170,7 @@ export function PasswordField({
     );
 }
 
-// Copies a text and says so on the button itself, so the package needs no toaster of its own...
+// Copies a text and says so on the button itself, so the package needs no toaster of its own.
 export function CopyButton({ text, label }: { text: string; label: string }) {
     const { t } = useTranslation();
     const [copied, setCopied] = useState(false);
@@ -176,7 +179,12 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
         <Button
             type="button"
             variant="outline"
-            onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
+            onClick={() =>
+                void navigator.clipboard.writeText(text).then(
+                    () => setCopied(true),
+                    () => setCopied(false),
+                )
+            }
             onBlur={() => setCopied(false)}
         >
             {copied ? t('mcp-access.tokens.copied') : label}

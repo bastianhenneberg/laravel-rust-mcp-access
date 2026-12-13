@@ -28,8 +28,8 @@ use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel_rust_api_tokens::{ApiToken, HasApiTokens};
 use laravel_rust_mcp_access::{Access, McpAction, Origin, Outcome, access_of, reaches};
+use laravel_rust_support::sha256_hex;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 /// The application after the upgrade, which still takes the tokens 0.1 issued. MySQL and MariaDB commit every change
 /// of a table at once, the test's transaction with it, so there it runs on a database of the test's own, which
@@ -139,9 +139,7 @@ async fn old_token(
     last_client: Option<&str>,
 ) -> laravel::Result<OldToken> {
     let secret = format!("{name:a>40}");
-    let hash = Sha256::digest(secret.as_bytes())
-        .iter()
-        .fold(String::new(), |hex, byte| hex + &format!("{byte:02x}"));
+    let hash = sha256_hex(&secret);
     let now = laravel::now().timestamp();
     let id = db::table("mcp_tokens")
         .insert_get_id(
@@ -302,7 +300,7 @@ async fn tokens_of_0_1_keep_working_as_api_tokens_with_the_same_reach(app: Appli
     migrated(&app).await?;
     let ada = User::named("Ada").await?;
     let olga = User::named("Olga").await?;
-    // An API token the application issued before it upgraded, under an id an MCP token has, too...
+    // An API token the application issued before it upgraded, under an id an MCP token has, too.
     let earlier = ada.create_token("Deploy").abilities([common::NOTES]).await?;
     as_in_0_1().await?;
     let in_a_month = laravel::now().plus(30.days()).timestamp();
@@ -323,18 +321,18 @@ async fn tokens_of_0_1_keep_working_as_api_tokens_with_the_same_reach(app: Appli
     let gone = old_token(&ada, "Gone", json!(["notes"]), false, None, None).await?;
     revoked(&gone).await?;
 
-    // A run that rolls back changes nothing, so it warns of nothing...
+    // A run that rolls back changes nothing, so it warns of nothing.
     if undoes_table_changes(db::default_connection()?.driver()) {
         assert_eq!(upgrade_rolled_back().await, Vec::<String>::new());
     }
     let warnings = upgrade().await?;
 
-    // Each warning counts what changed for the holders, once it has...
+    // Each warning counts what changed for the holders, once it has.
     assert_eq!(warnings.len(), 2, "{warnings:?}");
     assert!(warnings[0].contains("never_expired=1"), "{warnings:?}");
     assert!(warnings[1].contains("left_behind=1"), "{warnings:?}");
 
-    // The tokens are API tokens under their ids, their areas abilities, writing one of them...
+    // The tokens are API tokens under their ids, their areas abilities, writing one of them.
     let forever_now = ApiToken::find_or_fail(forever.id).await?;
     assert!(reaches(&ada, &forever_now, Area::Notes).await?);
     assert_eq!(access_of(&forever_now), Access::ReadWrite);
@@ -346,13 +344,13 @@ async fn tokens_of_0_1_keep_working_as_api_tokens_with_the_same_reach(app: Appli
     let reading_now = ApiToken::find_or_fail(reading.id).await?;
     assert_eq!(access_of(&reading_now), Access::Read);
     assert_eq!(reading_now.expires_at.as_second(), in_a_month.as_second());
-    // ...an API token that had the id stays as it was...
+    // ...an API token that had the id stays as it was.
     let earlier_now = ApiToken::find_or_fail(earlier.token.id).await?;
     assert_eq!(earlier_now.name, "Deploy");
     assert_eq!(ApiToken::query().count().await?, 4);
     assert!(ApiToken::query().find(gone.id).await?.is_none());
 
-    // ...and they work with the plain text 0.1 showed, as far as they reached before...
+    // And they work with the plain text 0.1 showed, as far as they reached before.
     let listed = ping(&app, &forever.plain).await;
     listed.assert_ok();
     assert_eq!(tool_names(&listed), ["notes_list", "notes_add"]);
@@ -361,13 +359,13 @@ async fn tokens_of_0_1_keep_working_as_api_tokens_with_the_same_reach(app: Appli
     ping(&app, &expired.plain).await.assert_unauthorized();
     ping(&app, &gone.plain).await.assert_unauthorized();
     ping(&app, earlier.plain_text_token.expose()).await.assert_ok();
-    // ...while only a token issued without a checksum may come without one: a new one cut short is turned away...
+    // ...while only a token issued without a checksum may come without one: a new one cut short is turned away.
     let new = olga.create_token("New").abilities([common::NOTES]).await?;
     let plain = new.plain_text_token.expose();
     ping(&app, plain).await.assert_ok();
     ping(&app, &plain[..plain.len() - 6]).await.assert_unauthorized();
 
-    // ...remembering the client that used them last...
+    // ...remembering the client that used them last.
     let oversight = app
         .get("/oversight/mcp/tokens")
         .header("accept", "application/json")
@@ -426,7 +424,7 @@ async fn the_log_of_0_1_keeps_where_each_entry_came_from(app: Application) -> la
 
     upgrade().await?;
 
-    // The log tells calls of a token from changes in the browser, and a token that couldn't move no longer...
+    // The log tells calls of a token from changes in the browser, and a token that couldn't move no longer.
     let origin = async |id: i64| McpAction::find_or_fail(id).await.map(|action| action.origin());
     assert_eq!(
         origin(called).await?,
@@ -453,7 +451,7 @@ async fn the_log_of_0_1_keeps_where_each_entry_came_from(app: Application) -> la
         assert_eq!((by.kind.as_str(), by.id, name.as_str()), ("user", olga.id, "Olga"));
         assert!(McpAction::find_or_fail(entry).await?.arguments.0.get("by").is_none());
     }
-    // An entry that kept no one isn't put down to its holder...
+    // An entry that kept no one isn't put down to its holder.
     assert_eq!(origin(unrecorded).await?, Origin::Unrecorded);
     assert_eq!(McpAction::find_or_fail(unrecorded).await?.arguments.0, json!(["New"]));
 
@@ -478,7 +476,7 @@ async fn a_token_of_0_1_does_exactly_what_it_did(app: Application) -> laravel::R
             old_token(&ada, "Reading", json!(["notes"]), true, None, None).await?,
             vec!["notes_list"],
         ),
-        // Ada never reached the administration, whatever her token named...
+        // Ada never reached the administration, whatever her token named.
         (
             old_token(&ada, "Hoping", json!(["notes", "admin"]), false, None, None).await?,
             vec!["notes_list", "notes_add"],
@@ -606,7 +604,7 @@ async fn the_log_keeps_either_a_token_or_who_made_the_change(_app: Application) 
 
     row(Some("Laptop"), None).await?;
     row(None, Some("Ada")).await?;
-    // Kept by 0.1 without who made it...
+    // Kept by 0.1 without who made it.
     row(None, None).await?;
     let half = create!(McpAction {
         holder_type: "user".to_owned(),

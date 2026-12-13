@@ -121,13 +121,13 @@ pub async fn update(input: ValidRequest<SwitchedSettings>) -> laravel::Result<Re
     let (switched, request) = input.into_parts();
     let declared = laravel::resolve::<Areas>().await?;
     // The page shows only this build's areas, so an area another build declares keeps the state stored for it: read
-    // as on if it were dropped, it would open what was closed once a build with it runs again...
+    // as on if it were dropped, it would open what was closed once a build with it runs again.
     let elsewhere = McpSettings::current()
         .await?
         .into_areas()
         .into_iter()
         .filter(|(name, _)| declared.find(name).is_none());
-    // ...and of this build's areas, only what is switched away from on is kept.
+    // And of this build's areas, only what is switched away from on is kept.
     let areas = switched
         .areas
         .into_iter()

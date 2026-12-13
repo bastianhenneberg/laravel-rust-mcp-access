@@ -66,7 +66,7 @@ impl HasApiTokens for User {
         }
 
         let user = User::query().find(id).await?;
-        // A lookup that takes its time, for a client that goes away during it...
+        // A lookup that takes its time, for a client that goes away during it.
         if user.as_ref().is_some_and(|user| user.name == "Slow") {
             laravel::task::sleep(500.milliseconds()).await;
         }
@@ -477,7 +477,7 @@ pub fn configure_without_database(
         })
         .with_envs([
             ("DB_CONNECTION", "postgres"),
-            // Rate limits count in each test's own database...
+            // Rate limits count in each test's own database.
             ("CACHE_STORE", "database"),
             ("MAIL_MAILER", "log"),
             ("SESSION_DRIVER", "memory"),

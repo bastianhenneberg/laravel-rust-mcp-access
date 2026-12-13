@@ -18,6 +18,7 @@ pub const WRITE: Ability = Ability::new("mcp:write", "mcp-access.tokens.write");
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpTokenAccess"))]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Access {
     /// Only the tools that read.
     Read,

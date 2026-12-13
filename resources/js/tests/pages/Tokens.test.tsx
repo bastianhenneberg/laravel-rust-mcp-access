@@ -75,7 +75,7 @@ describe.each(['de', 'en'])('Tokens (%s)', (locale) => {
         show('/admin/mcp/holders/user/2/tokens');
 
         await userEvent.click(screen.getByRole('button', { name: t('revoke_all').replace(':name', 'Ada') }));
-        expect(screen.getByRole('dialog', { name: t('revoke_all_title').replace(':name', 'Ada') })).toBeTruthy();
+        expect(screen.getByRole('alertdialog', { name: t('revoke_all_title').replace(':name', 'Ada') })).toBeTruthy();
         await userEvent.click(screen.getByRole('button', { name: t('revoke_all_confirm') }));
 
         expect(remove).toHaveBeenCalledWith('/admin/mcp/holders/user/2/tokens', expect.anything());

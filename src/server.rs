@@ -12,7 +12,7 @@ use laravel::feature;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit, TooManyAttempts};
 use laravel::validation::InvalidInput;
-use laravel_rust_api_tokens::{Authentication, Rejection, authenticate_for};
+use laravel_rust_api_tokens::{ApiToken, Authentication, Rejection, authenticate_for};
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResult, ContentBlock, DiscoverResult, ErrorCode, ErrorData,
     Implementation, InitializeResult, ListToolsResult, ProtocolVersion, RequestId, ServerCapabilities,
@@ -26,7 +26,7 @@ use crate::audit::{self, Outcome, SecretFields};
 use crate::host::{Refused, TrustedHosts};
 use crate::notice::Notice;
 use crate::oversight::Holder;
-use crate::resource::{self, AuthorizationServer, NEEDS_WRITE, challenge, insufficient_scope};
+use crate::resource::{self, AuthorizationServer, challenge, insufficient_scope};
 use crate::settings::{AreaState, McpSettings};
 use crate::token::{self, Client};
 use crate::tool::{McpRequest, Tool, Tools};
@@ -48,43 +48,16 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
     parts: Parts,
     read: Result<Request, laravel::Error>,
 ) -> laravel::Result<Response> {
-    // A body that isn't JSON is the protocol's parse error, which the framework would answer in its own words...
-    let (request, message) = match read {
-        Ok(request) => {
-            let message = serde_json::from_slice::<Value>(request.content().map_or(&[][..], |body| body.as_ref())).ok();
-            (request, message)
-        }
-        Err(error) if error.status() == StatusCode::BAD_REQUEST => (
-            Request::from_http(laravel::axum::http::Request::from_parts(parts.clone(), Body::empty())),
-            None,
-        ),
-        Err(error) => return Err(error),
-    };
-    let config = laravel::config();
-    let trusted_hosts = laravel::resolve::<TrustedHosts>().await?;
-    if let Err(refused) = trusted_hosts.admit(request.headers(), request.uri(), &config.section::<App>().url) {
-        match refused {
-            Refused::Host(host) => tracing::warn!(
-                host,
-                "The MCP endpoint refused a request for a host other than APP_URL's; name it with \
-                 McpAccessServiceProvider::trust_hosts if clients reach the endpoint there."
-            ),
-            Refused::Unreadable => tracing::warn!(
-                "The MCP endpoint refused a request whose host it can't read: none, one it can't parse, Host sent twice, \
-                 one with user info, or an unreadable X-Forwarded-Host."
-            ),
-        }
-        return Ok(turned_away("The MCP endpoint doesn't answer for this host."));
-    }
-    if !same_origin(request.headers(), laravel::url::to("/").trim_end_matches('/')) {
-        return Ok(turned_away("The MCP endpoint doesn't answer for this origin."));
-    }
-
+    let (request, message) = received(&parts, read)?;
     let id = message
         .as_ref()
         .and_then(|message| message.get("id"))
         .cloned()
         .unwrap_or_default();
+    if let Some(refusal) = refusal(&request, &id).await? {
+        return Ok(refusal);
+    }
+
     let server = laravel::resolve::<AuthorizationServer>().await?;
     let Authentication {
         token, holder: user, ..
@@ -106,25 +79,14 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
     let introducing = message.as_ref().and_then(|message| message.get("method")) == Some(&Value::from("initialize"));
     token::note_client(&token, client(&request, message.as_ref()), introducing).await?;
     // One query reads every switch, the areas' among them, and stores the defaults of those never set. A request
-    // without a working token reads the endpoint's own switch alone...
+    // without a working token reads the endpoint's own switch alone.
     feature::all().await?;
 
-    let mut reached = Vec::new();
-    for &area in U::Area::ALL {
-        if token::reaches(&user, &token, area).await? {
-            reached.push(area);
-        }
-    }
-
+    let reached = reached(&user, &token).await?;
     let tools = laravel::resolve::<Tools<U>>().await?;
-    let mut switched_off = Vec::new();
-    for tool in tools.iter() {
-        if !tool.is_switched_on().await? {
-            switched_off.push(tool.name());
-        }
-    }
+    let switched_off = switched_off(&tools).await?;
 
-    // Asking the holder costs the application a query, so only the methods that offer tools ask...
+    // Asking the holder costs the application a query, so only the methods that offer tools ask.
     let offers_tools = matches!(
         message
             .as_ref()
@@ -147,6 +109,74 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
     };
 
     Ok(session.user.speaking(session.respond(&request, message)).await)
+}
+
+/// The request and its message: a body that isn't JSON is the protocol's parse error, which the framework would answer
+/// in its own words, so it gets no message instead.
+fn received(parts: &Parts, read: Result<Request, laravel::Error>) -> laravel::Result<(Request, Option<Value>)> {
+    match read {
+        Ok(request) => {
+            let message = serde_json::from_slice::<Value>(request.content().map_or(&[][..], |body| body.as_ref())).ok();
+            Ok((request, message))
+        }
+        Err(error) if error.status() == StatusCode::BAD_REQUEST => Ok((
+            Request::from_http(laravel::axum::http::Request::from_parts(parts.clone(), Body::empty())),
+            None,
+        )),
+        Err(error) => Err(error),
+    }
+}
+
+/// The answer to a request for a host or from an origin the endpoint doesn't answer for, if it is one.
+async fn refusal(request: &Request, id: &Value) -> laravel::Result<Option<Response>> {
+    let config = laravel::config();
+    let trusted_hosts = laravel::resolve::<TrustedHosts>().await?;
+    if let Err(refused) = trusted_hosts.admit(request.headers(), request.uri(), &config.section::<App>().url) {
+        match refused {
+            Refused::Host(host) => tracing::warn!(
+                host,
+                "The MCP endpoint refused a request for a host other than APP_URL's; name it with \
+                 McpAccessServiceProvider::trust_hosts if clients reach the endpoint there."
+            ),
+            Refused::Unreadable => tracing::warn!(
+                "The MCP endpoint refused a request whose host it can't read: none, one it can't parse, Host sent twice, \
+                 one with user info, or an unreadable X-Forwarded-Host."
+            ),
+        }
+        return Ok(Some(turned_away(id, "The MCP endpoint doesn't answer for this host.")));
+    }
+    if !same_origin(request.headers(), laravel::url::to("/").trim_end_matches('/')) {
+        return Ok(Some(turned_away(
+            id,
+            "The MCP endpoint doesn't answer for this origin.",
+        )));
+    }
+
+    Ok(None)
+}
+
+/// The areas `token` reaches, whether switched on or not.
+async fn reached<U: McpHolder>(user: &U, token: &ApiToken) -> laravel::Result<Vec<U::Area>> {
+    let mut reached = Vec::new();
+    for &area in U::Area::ALL {
+        if token::reaches(user, token, area).await? {
+            reached.push(area);
+        }
+    }
+
+    Ok(reached)
+}
+
+/// The tools that aren't there right now, by name.
+async fn switched_off<U: McpHolder>(tools: &Tools<U>) -> laravel::Result<Vec<&'static str>> {
+    let mut switched_off = Vec::new();
+    for tool in tools.iter() {
+        if !tool.is_switched_on().await? {
+            switched_off.push(tool.name());
+        }
+    }
+
+    Ok(switched_off)
 }
 
 struct Session<U: McpHolder + 'static> {
@@ -174,13 +204,13 @@ impl<U: McpHolder + 'static> Session<U> {
             );
         };
         let Some(message) = message.as_object() else {
-            // Batches are gone from the protocol since 2025-06-18...
+            // Batches are gone from the protocol since 2025-06-18.
             return error(StatusCode::BAD_REQUEST, &Value::Null, &invalid_request());
         };
         let Some(id) = message.get("id").cloned() else {
             return StatusCode::ACCEPTED.into_response();
         };
-        // A request's id is text or a whole number, never null...
+        // A request's id is text or a whole number, never null.
         if RequestId::deserialize(&id).is_err() {
             return error(StatusCode::BAD_REQUEST, &Value::Null, &invalid_request());
         }
@@ -215,7 +245,7 @@ impl<U: McpHolder + 'static> Session<U> {
             Err(Unanswered::NeedsWrite) => error(
                 StatusCode::FORBIDDEN,
                 &id,
-                &ErrorData::new(ErrorCode(REFUSED), NEEDS_WRITE, None),
+                &ErrorData::new(ErrorCode(REFUSED), self.user.translate(Notice::NeedsWrite), None),
             )
             .with_header(WWW_AUTHENTICATE, insufficient_scope(self.request.token())),
             Err(Unanswered::Error(data)) if stateless && data.code == ErrorCode::METHOD_NOT_FOUND => {
@@ -271,7 +301,7 @@ impl<U: McpHolder + 'static> Session<U> {
             serde_json::from_value(params).map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
         let name = called.name.as_ref();
         let arguments = called.arguments.map_or(Value::Null, Value::Object);
-        // A tool this token may not use answers like one that doesn't exist...
+        // A tool this token may not use answers like one that doesn't exist.
         let Some(tool) = self.usable().into_iter().find(|tool| tool.name() == name) else {
             return Err(ErrorData::invalid_params(format!("Unknown tool: {name}"), None).into());
         };
@@ -297,7 +327,7 @@ impl<U: McpHolder + 'static> Session<U> {
         }
 
         let logged = audit::loggable(&tool.input_schema(), &arguments, &self.secrets);
-        // The action and its entry in the log are written together, or neither is...
+        // The action and its entry in the log are written together, or neither is.
         let done = db::transaction(async |_| {
             let value = tool.call(&self.user, arguments.clone(), &self.request).await?;
             audit::record(&self.user, self.request.token(), name, &logged, Outcome::Done).await?;
@@ -542,7 +572,7 @@ fn json_length(value: &Value) -> usize {
     }
 
     let mut counted = Counted(0);
-    // Writing JSON values into a counter can't fail...
+    // Writing JSON values into a counter can't fail.
     let _ = serde_json::to_writer(&mut counted, value);
     counted.0
 }
@@ -558,7 +588,7 @@ fn called(value: Value) -> CallToolResult {
 
 fn success(stateless: bool, id: &Value, mut result: Value) -> Response {
     if let Some(result) = result.as_object_mut() {
-        // Only the newest version knows these fields...
+        // Only the newest version knows these fields.
         if stateless {
             let meta = result.entry("_meta").or_insert_with(|| Value::Object(Map::new()));
             if let Some(meta) = meta.as_object_mut() {
@@ -614,12 +644,12 @@ fn waiting(seconds: Option<u64>, translate: impl Fn(Notice) -> String) -> String
     translate(seconds.map_or(Notice::TooManyAttempts, |seconds| Notice::TryAgainIn { seconds }))
 }
 
-/// A `403` before anything of the request is read: a JSON-RPC error without the request's `id`, as MCP's transport
-/// allows for a refused origin, and as the MCP SDKs answer a refused host.
-fn turned_away(message: &'static str) -> Response {
+/// A `403` before the request is authenticated, for a host or an origin the endpoint doesn't answer for: a JSON-RPC
+/// error for the request's `id`, or for none when its body can't be read, as the endpoint's other errors come.
+fn turned_away(id: &Value, message: &'static str) -> Response {
     error(
         StatusCode::FORBIDDEN,
-        &Value::Null,
+        id,
         &ErrorData::new(ErrorCode(REFUSED), message, None),
     )
 }

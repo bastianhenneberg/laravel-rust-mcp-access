@@ -1,8 +1,12 @@
 mod common;
 
 use std::net::Ipv4Addr;
+use std::sync::Arc;
 
-use common::{ADMIN, Area, Note, User};
+use common::{ADMIN, Area, ListNotes, Note, User};
+use laravel::axum::body::{Body, to_bytes};
+use laravel::axum::http::Request;
+use laravel::axum::http::header::ACCEPT;
 use laravel::feature;
 use laravel::model::{create, update};
 use laravel::rate_limit::{self, Limit};
@@ -10,10 +14,11 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::{ApiToken, HasApiTokens};
 use laravel_rust_mcp_access::{
-    ARGUMENTS_UNREADABLE, Access, AreaState, ListedToken, McpAction, McpSettings, Origin, Outcome, WRITE, is_connected,
-    reaches, record_from_browser,
+    ARGUMENTS_UNREADABLE, Access, AreaState, ListedToken, McpAccessServiceProvider, McpAction, McpSettings, Origin,
+    Outcome, Tool, WRITE, is_connected, reaches, record_from_browser,
 };
 use serde_json::Value;
+use tower::ServiceExt;
 
 const VERSION_META: &str = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES_META: &str = "io.modelcontextprotocol/clientCapabilities";
@@ -162,7 +167,7 @@ async fn once_guessing_is_stopped_even_a_working_token_waits(app: Application) -
         rpc(&app, &guess, "ping", json!({})).await.assert_unauthorized();
     }
 
-    // ...with how long to wait in the client's terms, too, before anyone is known to speak another language...
+    // ...with how long to wait in the client's terms, too, before anyone is known to speak another language.
     rpc(&app, &token, "ping", json!({}))
         .await
         .assert_status(429)
@@ -177,11 +182,11 @@ async fn once_guessing_is_stopped_even_a_working_token_waits(app: Application) -
             }
         }));
     assert_eq!(ApiToken::find_or_fail(id).await?.last_used_at, None);
-    // The limit is the framework's own, kept where `laravel::rate_limit` keeps it...
+    // The limit is the framework's own, kept where `laravel::rate_limit` keeps it.
     let limit = Limit::per_minute(30);
     rate_limit::check("api-tokens:127.0.0.1", limit).await?.unwrap_err();
 
-    // ...and it gives an attempt back every two seconds...
+    // And it gives an attempt back every two seconds.
     app.travel(1.seconds());
     rpc(&app, &token, "ping", json!({})).await.assert_status(429);
     app.travel(1.seconds());
@@ -214,7 +219,7 @@ async fn working_tokens_dont_count_as_failed_attempts(app: Application) -> larav
         rpc(&app, &guess, "ping", json!({})).await.assert_unauthorized();
     }
     rpc(&app, &bob_token, "ping", json!({})).await.assert_status(429);
-    // ...and every address counts its own...
+    // And every address counts its own.
     rpc_from(&app, Ipv4Addr::new(192, 0, 2, 7), &bob_token, "ping", json!({}))
         .await
         .assert_ok();
@@ -230,7 +235,7 @@ async fn a_token_whose_holder_is_gone_is_turned_away_like_a_guess(app: Applicati
     let added = call(&app, &token, "notes_add", json!({ "body": "Milk" })).await;
     assert_eq!(added.pointer("/result/isError"), Some(&json!(false)));
 
-    // Deleted without revoking its tokens, as a careless application might...
+    // Deleted without revoking its tokens, as a careless application might.
     let id = ada.id;
     laravel::db::query!("DELETE FROM users WHERE id = {id}")
         .update()
@@ -244,7 +249,7 @@ async fn a_token_whose_holder_is_gone_is_turned_away_like_a_guess(app: Applicati
     }
     rpc(&app, &token, "ping", json!({})).await.assert_status(429);
 
-    // The log still says who it was...
+    // The log still says who it was.
     let logged = McpAction::query().first_or_fail().await?;
     assert_eq!((logged.holder_id, logged.holder_name.as_str()), (id, "Ada"));
 
@@ -259,12 +264,12 @@ async fn switched_off_the_endpoint_is_missing_before_anyone_signs_in(app: Applic
 
     rpc(&app, &token, "ping", json!({})).await.assert_not_found();
     rpc(&app, "", "ping", json!({})).await.assert_not_found();
-    // Nor does it count guesses, which would tell that something is there...
+    // Nor does it count guesses, which would tell that something is there.
     for _ in 0..31 {
         rpc(&app, "cm_1_guess", "ping", json!({})).await.assert_not_found();
     }
 
-    // The token rested, and works again once MCP is back on...
+    // The token rested, and works again once MCP is back on.
     McpSettings::current().await?.with_enabled(true).save().await?;
     rpc(&app, &token, "ping", json!({})).await.assert_ok();
 
@@ -316,7 +321,7 @@ async fn switched_off_mcp_is_gone_records_nothing_and_comes_back_as_it_was(app: 
     laravel_rust_mcp_access::record_from_browser(&boss, &boss, "service_account_created", json!({})).await?;
     assert_eq!(McpAction::query().count().await?, logged);
 
-    // The settings are the switch: they stay, so that whoever switched MCP off can switch it on again...
+    // The settings are the switch: they stay, so that whoever switched MCP off can switch it on again.
     app.put("/admin/mcp/settings")
         .header("accept", "application/json")
         .acting_as(&boss)
@@ -394,7 +399,7 @@ async fn an_area_switched_off_or_to_reading_keeps_its_tools_from_every_token(app
     .await
     .assert_json(json!({ "error": { "code": -32602, "message": "Unknown tool: notes_add" } }));
     assert_eq!(Note::query().count().await?, 0);
-    // A token that may only read stays at reading where the area is on...
+    // A token that may only read stays at reading where the area is on.
     assert_eq!(
         listed(&app, &reading).await,
         ["notes_list", "admin_users_count", "admin_request_shown"]
@@ -416,7 +421,7 @@ async fn older_clients_begin_with_initialize_and_newer_ones_discover(app: Applic
         .token(&[Area::Notes], Access::ReadWrite)
         .await?;
 
-    // `initialize` comes before the version is agreed, so without the header...
+    // `initialize` comes before the version is agreed, so without the header.
     for (asked, answered) in [
         ("2025-06-18", "2025-06-18"),
         ("2025-11-25", "2025-11-25"),
@@ -489,18 +494,18 @@ async fn the_newest_version_needs_its_headers_to_say_what_the_body_says(app: App
     let mismatch = json!({ "jsonrpc": "2.0", "id": 1, "error": { "code": -32020 } });
 
     for request in [
-        // The version: missing, or another than the body's...
+        // The version: missing, or another than the body's.
         modern(&app, &token, "ping", json!({})).header("mcp-method", "ping"),
         modern(&app, &token, "ping", json!({}))
             .header("mcp-protocol-version", "2025-06-18")
             .header("mcp-method", "ping"),
-        // The method: missing or another (twice: `server`'s unit tests, a test request holds a header once)...
+        // The method: missing or another (twice: `server`'s unit tests, a test request holds a header once).
         modern(&app, &token, "ping", json!({})).header("mcp-protocol-version", "2026-07-28"),
         modern(&app, &token, "tools/call", notes.clone())
             .header("mcp-protocol-version", "2026-07-28")
             .header("mcp-method", "tools/list")
             .header("mcp-name", "notes_list"),
-        // The tool: missing, another, or encoded as another...
+        // The tool: missing, another, or encoded as another.
         modern(&app, &token, "tools/call", notes.clone())
             .header("mcp-protocol-version", "2026-07-28")
             .header("mcp-method", "tools/call"),
@@ -516,7 +521,7 @@ async fn the_newest_version_needs_its_headers_to_say_what_the_body_says(app: App
         request.await.assert_status(400).assert_json(mismatch.clone());
     }
 
-    // A name sent encoded counts as the name...
+    // A name sent encoded counts as the name.
     modern(&app, &token, "tools/call", notes)
         .header("mcp-protocol-version", "2026-07-28")
         .header("mcp-method", "tools/call")
@@ -545,7 +550,7 @@ async fn the_newest_version_needs_the_clients_capabilities_in_every_request(app:
     for meta in [
         json!({ VERSION_META: "2026-07-28" }),
         json!({ VERSION_META: "2026-07-28", CAPABILITIES_META: null }),
-        // The header names the newest version, which the body must name too...
+        // The header names the newest version, which the body must name too.
         json!({ CAPABILITIES_META: {} }),
     ] {
         sent(meta)
@@ -669,7 +674,7 @@ async fn what_isnt_a_single_request_gets_the_protocols_answer(app: Application) 
             .assert_json(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700 } }));
     }
     // An origin other than the application's (sent twice or in other than visible ASCII: `server`'s unit tests, a
-    // test request sends neither)...
+    // test request sends neither).
     authorized(app.post("/mcp"))
         .header("origin", "https://elsewhere.example")
         .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
@@ -738,7 +743,7 @@ async fn a_token_sees_only_the_tools_of_its_areas_that_its_user_may_use(app: App
         Some(&json!(["body"]))
     );
 
-    // The boss loses the admin rights the token was made with...
+    // The boss loses the admin rights the token was made with.
     update!(boss { is_admin: false }).await?;
     assert_eq!(listed(&app, &everything).await, ["notes_list", "notes_add"]);
     for (token, tool) in [
@@ -763,7 +768,7 @@ async fn a_token_reaches_no_area_its_holder_may_not_reach_whatever_it_was_given(
 ) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
 
-    // Granting every area, the API tokens give her a token for the administration...
+    // Granting every area, the API tokens give her a token for the administration.
     let given = ada.create_token("Laptop").abilities([ADMIN, WRITE]).await?;
     let token = ApiToken::find_or_fail(given.token.id).await?;
     let plain = given.plain_text_token.expose();
@@ -860,7 +865,7 @@ async fn a_tool_does_its_work_and_every_write_is_logged(app: Application) -> lar
         assert_eq!(refused.pointer("/result/content/0/text"), Some(&json!(text)));
     }
 
-    // What failed left nothing behind but its entry in the log...
+    // What failed left nothing behind but its entry in the log.
     let notes = Note::query().get().await?;
     assert_eq!(
         notes.iter().map(|note| note.body.as_str()).collect::<Vec<_>>(),
@@ -888,7 +893,7 @@ async fn a_tool_does_its_work_and_every_write_is_logged(app: Application) -> lar
         "only what the tool declares is logged, and secrets whatever their case"
     );
 
-    // A revoked token's entries stay, still naming it...
+    // A revoked token's entries stay, still naming it.
     ApiToken::query().delete().await?;
     let kept = McpAction::find_or_fail(log[0].id).await?.origin();
     assert_eq!(
@@ -909,7 +914,7 @@ async fn arguments_that_dont_fit_are_named_field_by_field(app: Application) -> l
         .token(&[Area::Notes], Access::ReadWrite)
         .await?;
 
-    // A field left out or of the wrong type is named by its rule, not refused as arguments that don't fit the schema...
+    // A field left out or of the wrong type is named by its rule, not refused as arguments that don't fit the schema.
     for (arguments, field, message) in [
         (json!({}), "body", "The body field is required."),
         (Value::Null, "body", "The body field is required."),
@@ -938,7 +943,7 @@ async fn arguments_that_dont_fit_are_named_field_by_field(app: Application) -> l
     }
     assert_eq!(Note::query().count().await?, 0);
 
-    // ...and a call whose parameters aren't a call at all is told so by the protocol...
+    // And a call whose parameters aren't a call at all is told so by the protocol.
     for params in [
         json!({ "name": 5 }),
         json!({ "name": "notes_add", "arguments": ["Milk"] }),
@@ -1021,11 +1026,11 @@ async fn the_client_is_noted_as_it_introduces_itself(app: Application) -> larave
             .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping", "params": params }))
     };
 
-    // Without a name of its own, its agent is a guess...
+    // Without a name of its own, its agent is a guess.
     sent("curl/8.5.0", json!({})).await.assert_ok();
     assert_eq!(client().await?.as_deref(), Some("curl/8.5.0"));
 
-    // ...which the name it gives in `initialize` replaces at once, though it was used within the minute...
+    // ...which the name it gives in `initialize` replaces at once, though it was used within the minute.
     legacy(
         &app,
         &token,
@@ -1043,7 +1048,7 @@ async fn the_client_is_noted_as_it_introduces_itself(app: Application) -> larave
     assert_eq!(client().await?.as_deref(), Some("claude-code 2.1.0"));
 
     // ...as does the name in every request's `_meta` since 2026-07-28, noted with the use a minute later, kept without
-    // control characters and short...
+    // control characters and short.
     app.travel(61.seconds());
     let long = format!("cursor\u{7}{}", "x".repeat(300));
     sent(
@@ -1060,7 +1065,7 @@ async fn the_client_is_noted_as_it_introduces_itself(app: Application) -> larave
     assert!(noted.starts_with("cursorxxx"), "{noted}");
     assert_eq!(noted.chars().count(), 255);
 
-    // ...and without the invisible characters that would turn it around or pass it off as another client...
+    // And without the invisible characters that would turn it around or pass it off as another client.
     app.travel(61.seconds());
     sent(
         "node",
@@ -1143,7 +1148,7 @@ async fn the_applications_own_pages_may_call(app: Application) -> laravel::Resul
         .await
         .assert_forbidden()
         .assert_header("content-type", "application/json")
-        .assert_exact_json(turned_away("origin"));
+        .assert_exact_json(turned_away("origin", &json!(1)));
 
     Ok(())
 }
@@ -1275,7 +1280,7 @@ async fn a_tool_that_has_to_wait_tells_for_how_long(app: Application) -> laravel
         Some(&json!({ "retryAfter": 60 }))
     );
 
-    // A tool that doesn't say how long gets no number made up for it...
+    // A tool that doesn't say how long gets no number made up for it.
     let crowded = call(&app, &token, "notes_add", json!({ "body": "crowded" })).await;
     assert_eq!(
         crowded.pointer("/result/content/0/text"),
@@ -1386,12 +1391,12 @@ fn ping_at(app: &Application, host: &str, token: &str) -> laravel::testing::Test
         .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
 }
 
-/// A refusal before anything of the request is read, as MCP's transport allows it for a refused origin: a JSON-RPC
-/// error without the request's `id`.
-fn turned_away(what: &str) -> Value {
+/// A refusal before the request is authenticated: a JSON-RPC error for the request's `id`, as the endpoint's other
+/// errors come.
+fn turned_away(what: &str, id: &Value) -> Value {
     json!({
         "jsonrpc": "2.0",
-        "id": null,
+        "id": id,
         "error": { "code": -32000, "message": format!("The MCP endpoint doesn't answer for this {what}.") },
     })
 }
@@ -1412,8 +1417,16 @@ async fn only_the_applications_own_a_trusted_or_a_loopback_host_reaches_the_endp
             .await
             .assert_forbidden()
             .assert_header("content-type", "application/json")
-            .assert_exact_json(turned_away("host"));
+            .assert_exact_json(turned_away("host", &json!(1)));
     }
+    app.post("/mcp")
+        .header("host", "elsewhere.example")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body("{ not json")
+        .await
+        .assert_forbidden()
+        .assert_exact_json(turned_away("host", &Value::Null));
     ping_at(&app, "elsewhere.example", &token)
         .header("origin", "https://elsewhere.example")
         .await
@@ -1444,6 +1457,29 @@ async fn behind_a_trusted_proxy_the_forwarded_host_counts(app: Application) -> l
         .header("x-forwarded-host", "elsewhere.example")
         .await
         .assert_forbidden();
+
+    Ok(())
+}
+
+// A router that boots at its first request answers it with the boot's error: the client gets no more than a server
+// error, and the text, which names the application's tools, stays in the log.
+#[laravel::test]
+async fn a_tool_declared_twice_shows_a_client_no_more_than_a_server_error() -> laravel::Result<()> {
+    let app = common::configure_with(|_| {
+        let tools: [Arc<dyn Tool<User>>; 2] = [Arc::new(ListNotes), Arc::new(ListNotes)];
+        McpAccessServiceProvider::new(tools)
+    })
+    .with_env("APP_DEBUG", "false")
+    .create();
+    let request = Request::post("/mcp")
+        .header(ACCEPT, "application/json")
+        .body(Body::empty())?;
+
+    let response = app.into_router().oneshot(request).await?;
+
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let body = to_bytes(response.into_body(), usize::MAX).await?;
+    assert_eq!(body, r#"{"message":"Server Error"}"#);
 
     Ok(())
 }

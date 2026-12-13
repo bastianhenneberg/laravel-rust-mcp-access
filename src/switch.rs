@@ -11,10 +11,13 @@ use laravel::feature::{RequireFeature, flag};
 /// Switch it on the page of [`settings_routes`](crate::settings_routes), which stays for that, with
 /// `mcp-access:enable`, or in code:
 ///
-/// ```ignore
+/// ```no_run
 /// use laravel::feature;
 ///
+/// # async fn example() -> laravel::Result<()> {
 /// feature::deactivate(laravel_rust_mcp_access::endpoint).await?;
+/// # Ok(())
+/// # }
 /// ```
 #[flag(name = "mcp-access")]
 pub fn endpoint() -> bool {

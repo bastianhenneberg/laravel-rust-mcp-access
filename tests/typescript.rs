@@ -10,6 +10,7 @@ use std::fs;
 use std::path::Path;
 
 use common::{Area, User};
+use laravel::model::update;
 use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::HasApiTokens;
 use laravel_rust_mcp_access::oversight::Direction;
@@ -19,6 +20,7 @@ use laravel_rust_mcp_access::{
     Access, AreaState, ListedAction, ListedToken, McpAction, OfferedArea, record_from_browser,
 };
 use serde::Serialize;
+use serde_json::Value;
 use ts_rs::{Config, TS, TypeVisitor};
 
 /// Every named type a type uses, by its TypeScript name, as laravel-rust-wayfinder collects them.
@@ -69,7 +71,10 @@ fn without_comments(declaration: &str) -> String {
 
 /// Every field serde sends is declared, and every declared field that isn't optional is sent.
 fn assert_declares_what_serde_sends<T: Serialize + TS>(value: &T) {
-    let sent = json!(value);
+    assert_declares::<T>(&json!(value));
+}
+
+fn assert_declares<T: TS>(sent: &Value) {
     let sent: Vec<&String> = sent.as_object().into_iter().flat_map(|fields| fields.keys()).collect();
     let declaration = without_comments(&T::decl(&Config::new()));
     let fields = declaration.split_once('{').map_or("", |(_, fields)| fields);
@@ -136,14 +141,21 @@ fn typescript_knows_the_types_by_these_names() {
 }
 
 #[laravel::test(app = common::create)]
-async fn the_typescript_names_the_fields_serde_sends(_app: Application) -> laravel::Result<()> {
-    let ada = User::named("Ada").await?;
+async fn the_typescript_names_the_fields_serde_sends(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada { is_admin: true }).await?;
     ada.token(&[Area::Notes], Access::Read).await?;
     let listed = ListedToken::all::<Area>(ada.tokens().await?, |token| Ok(format!("/revoke/{}", token.id))).await?;
     for token in listed {
         assert_declares_what_serde_sends(&token);
-        assert_declares_what_serde_sends(&token.held_by("Ada".to_owned(), None, None));
     }
+    let everyones = app
+        .get("/oversight/mcp/tokens")
+        .header("accept", "application/json")
+        .acting_as(&ada)
+        .await
+        .json();
+    assert_declares::<ListedToken>(&everyones["tokens"][0]);
 
     record_from_browser(&ada, &ada, "notes_update", json!({ "id": 1 })).await?;
     let action = McpAction::query().first().await?.or_abort(500)?;

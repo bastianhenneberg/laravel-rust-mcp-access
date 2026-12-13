@@ -11,6 +11,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::area::McpHolder;
+use crate::messages::ARGUMENTS_UNREADABLE;
 
 /// What [`Tool::call`] returns: the tool's result as JSON, which the client gets as text and as structured content.
 pub type Called<'a> = Pin<Box<dyn Future<Output = laravel::Result<Value>> + Send + 'a>>;
@@ -189,10 +190,6 @@ impl<U: McpHolder> fmt::Debug for Tools<U> {
     }
 }
 
-/// The error under a field whose value doesn't fit the tool's schema, such as text where a number belongs, or under
-/// `arguments` when they aren't an object. Listed in [`MESSAGES`](crate::MESSAGES).
-pub const ARGUMENTS_UNREADABLE: &str = "The value doesn't fit the tool's schema.";
-
 /// A tool's arguments as `T`, checked field by field by `T`'s rules, as a form would be: a missing field gets the
 /// message of its `required` rule under its own name, not one for the whole call.
 ///
@@ -222,16 +219,23 @@ pub async fn arguments<T: DeserializeOwned + Validate + Sync>(arguments: Value) 
 
 /// The JSON Schema of `T` as a tool's [`input_schema`](Tool::input_schema), derived with `schemars`:
 ///
-/// ```ignore
+/// ```no_run
+/// # use laravel::validation::Validate;
+/// # use schemars::JsonSchema;
+/// # use serde::Deserialize;
+/// # use serde_json::{Map, Value};
 /// #[derive(Deserialize, Validate, JsonSchema)]
 /// struct NewNote {
 ///     #[validate(required, max_length(255))]
 ///     body: String,
 /// }
 ///
+/// # struct AddNote;
+/// # impl AddNote {
 /// fn input_schema(&self) -> Map<String, Value> {
 ///     laravel_rust_mcp_access::schema::<NewNote>()
 /// }
+/// # }
 /// ```
 #[must_use]
 pub fn schema<T: JsonSchema>() -> Map<String, Value> {

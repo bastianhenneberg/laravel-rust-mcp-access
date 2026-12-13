@@ -73,7 +73,7 @@ async fn guesses_sent_at_once_are_looked_up_only_as_many_at_once_as_allowed(app:
     let lookups = count_lookups();
     let guesses = |count: usize| (0..count).map(|n| guess(&id, n)).collect::<Vec<_>>();
 
-    // A guess keeps its place among the lookups, so no more than allowed are looked up, and those over it get 429...
+    // A guess keeps its place among the lookups, so no more than allowed are looked up, and those over it get 429.
     let statuses = task::map(guesses(80), 80, async |plain: String| {
         Ok::<_, laravel::Error>(ping(&app, &plain).await)
     })
@@ -87,7 +87,7 @@ async fn guesses_sent_at_once_are_looked_up_only_as_many_at_once_as_allowed(app:
     );
     assert!(statuses.iter().filter(|status| **status == 401).count() <= looked_up);
 
-    // ...and once 30 have failed, nothing more is looked up, not even a working token...
+    // And once 30 have failed, nothing more is looked up, not even a working token.
     let statuses = task::map(guesses(20), 20, async |plain: String| {
         Ok::<_, laravel::Error>(ping(&app, &plain).await)
     })
@@ -114,7 +114,7 @@ async fn guesses_trickling_in_a_few_at_a_time_stay_within_the_limit_over_time(ap
     let guesses = (0..5).map(|n| guess("1", n)).collect::<Vec<_>>();
 
     // Five at once every two seconds for two minutes: the limit gives one attempt back every two seconds, so what
-    // slips in together must be made up for by waiting, or 300 would be looked up...
+    // slips in together must be made up for by waiting, or 300 would be looked up.
     for _ in 0..60 {
         task::map(guesses.clone(), 5, async |plain: String| {
             Ok::<_, laravel::Error>(ping(&app, &plain).await)
@@ -159,7 +159,7 @@ async fn more_working_tokens_at_once_than_allowed_wait_rather_than_fail(app: App
     }
 
     // Twice as many at once as allowed, so that the places keep changing under each other: those that get none are
-    // told to wait, never an error...
+    // told to wait, never an error.
     let statuses = task::map(tokens, 81, async |plain: String| {
         Ok::<_, laravel::Error>(ping(&app, &plain).await)
     })

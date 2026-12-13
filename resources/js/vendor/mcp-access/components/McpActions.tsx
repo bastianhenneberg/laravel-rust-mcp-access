@@ -26,7 +26,7 @@ function shownArguments(json: JsonValue) {
         .join(', ');
 }
 
-// A narrow screen breaks a tool's name after one of its words, not in the middle of one...
+// A narrow screen breaks a tool's name after one of its words, not in the middle of one.
 function breakable(name: string) {
     return name.split('_').map((word, index) => (
         <Fragment key={index}>

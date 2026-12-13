@@ -111,7 +111,7 @@ async fn a_token_reaches_only_areas_its_holder_may_reach(_app: Application) -> l
     };
     assert_eq!(offered_to(&ada).await?[1], admin);
 
-    // Switched off, an area is still shown, but no new token reaches it...
+    // Switched off, an area is still shown, but no new token reaches it.
     McpSettings::current()
         .await?
         .with_state(Area::Admin, AreaState::Off)
@@ -208,7 +208,7 @@ async fn tokens_are_listed_all_at_once_in_their_order_each_with_its_client(_app:
             .is_empty()
     );
 
-    // ...and a URL that can't be made fails the list.
+    // And a URL that can't be made fails the list.
     let refused = ListedToken::all::<Area>(tokens, |_| laravel::abort!(500, "No route"))
         .await
         .unwrap_err();
@@ -272,20 +272,8 @@ async fn tokens_are_listed_with_what_they_reach_and_how_far(_app: Application) -
     assert!(listed.get("secret_hash").is_none());
     assert!(listed.get("holder").is_none());
 
-    // Among everyone's tokens it says whose it is, and whoever may only look gets no way to revoke it...
-    let theirs = ListedToken::new::<Area>(token, "/revoke".to_owned())
-        .await?
-        .held_by(
-            "Importer".to_owned(),
-            Some("/service-accounts/1".to_owned()),
-            Some("Service account".to_owned()),
-        )
-        .locked();
-    let theirs = serde_json::to_value(theirs)?;
-    assert_eq!(
-        theirs["holder"],
-        json!({ "name": "Importer", "href": "/service-accounts/1", "kind": "Service account" })
-    );
+    // Whoever may only look gets no way to revoke it.
+    let theirs = serde_json::to_value(ListedToken::new::<Area>(token, "/revoke".to_owned()).await?.locked())?;
     assert_eq!(theirs["revoke"], json!(null));
 
     Ok(())

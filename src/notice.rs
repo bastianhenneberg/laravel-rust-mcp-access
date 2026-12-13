@@ -1,7 +1,12 @@
 use laravel::prelude::*;
 
+use crate::resource::NEEDS_WRITE;
+
 /// What the package tells a client in place of a tool's result when the tool doesn't get to do its work, by a key to
 /// translate it under and its English.
+///
+/// It reaches the client in the holder's language, through
+/// [`McpHolder::translate`](crate::McpHolder::translate).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Notice {
@@ -21,6 +26,10 @@ pub enum Notice {
     Failed,
     /// A reading tool's answer is over 1 MiB: the client is asked for less, such as with a filter or a smaller page.
     TooLarge,
+    /// The tool changes data and the token may only read: its client is asked to sign in again and allow `mcp:write`.
+    /// The JSON-RPC error carries it; `WWW-Authenticate` keeps the English, as its `error_description` allows ASCII
+    /// only.
+    NeedsWrite,
 }
 
 impl Notice {
@@ -32,6 +41,7 @@ impl Notice {
         Notice::TryAgainIn { seconds: 1 },
         Notice::Failed,
         Notice::TooLarge,
+        Notice::NeedsWrite,
     ];
 
     /// The key to translate it under, such as `mcp-access.not_found`.
@@ -44,6 +54,7 @@ impl Notice {
             Notice::TryAgainIn { .. } => "mcp-access.try_again_in",
             Notice::Failed => "mcp-access.failed",
             Notice::TooLarge => "mcp-access.too_large",
+            Notice::NeedsWrite => "mcp-access.needs_write",
         }
     }
 
@@ -69,6 +80,7 @@ impl Notice {
             Notice::TooLarge => {
                 "The answer is larger than 1 MiB. Ask for less, such as with a filter or a smaller page.".to_owned()
             }
+            Notice::NeedsWrite => NEEDS_WRITE.to_owned(),
         }
     }
 

@@ -43,6 +43,7 @@ pub struct McpAction {
 
 /// Where a logged change came from.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Origin {
     /// A call through a token.
     Token {
@@ -66,7 +67,7 @@ impl McpAction {
     /// Where the change came from.
     #[must_use]
     pub fn origin(&self) -> Origin {
-        // A check in the table keeps either the token's columns, or those of who made it in the browser, or none...
+        // A check in the table keeps either the token's columns, or those of who made it in the browser, or none.
         match (&self.by_type, self.by_id, &self.token_name) {
             (Some(kind), Some(id), _) => Origin::Browser {
                 by: Holder::new(kind, id),
@@ -85,6 +86,7 @@ impl McpAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpActionOutcome"))]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Outcome {
     /// It did what was asked.
     Done,
@@ -195,7 +197,7 @@ pub async fn prune(before: Timestamp) -> laravel::Result<u64> {
 /// They match parts of a field's name without regard to case, as Rails' `filter_parameters` does, and are given to
 /// [`McpAccessServiceProvider::secret_fields`](crate::McpAccessServiceProvider::secret_fields).
 #[derive(Clone, Debug, Default)]
-pub struct SecretFields(SecretNames);
+pub(crate) struct SecretFields(SecretNames);
 
 impl SecretFields {
     pub(crate) fn new(names: impl IntoIterator<Item = impl Into<String>>) -> Self {
@@ -237,7 +239,7 @@ pub(crate) fn loggable(schema: &serde_json::Map<String, Value>, arguments: &Valu
 }
 
 // Within a secret, only `true`, `false` and `null` stay: a switch such as `password_reset` is never secret itself, and
-// the log should still tell whether it went on or off...
+// the log should still tell whether it went on or off.
 fn shortened(value: &Value, secret: bool, secrets: &SecretFields) -> Value {
     match value {
         Value::String(_) | Value::Number(_) if secret => Value::String(REMOVED.to_owned()),

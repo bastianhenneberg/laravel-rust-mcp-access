@@ -93,7 +93,7 @@ async fn whoever_looks_after_mcp_sees_everyone_the_application_lets_them(app: Ap
             .is_some_and(|href| href.ends_with(&format!("/{ada_token}")))
     );
     assert_eq!(ada_listed["holder"]["href"], format!("/users/{}", ada.id));
-    // Bob is an administrator too, so Olga sees his token but may not end it...
+    // Bob is an administrator too, so Olga sees his token but may not end it.
     assert_eq!(of("Bob").expect("Bob's token")["revoke"], Value::Null);
 
     app.get(format!("/oversight/mcp/tokens?holder=user:{}", ada.id))
@@ -232,7 +232,7 @@ async fn a_holder_that_is_no_holder_is_not_found(app: Application) -> laravel::R
         "/oversight/mcp/holders/user/abc/tokens".to_owned(),
         format!("/oversight/mcp/holders/robot/{}/tokens", ada.id),
         format!("/oversight/mcp/holders/user/{}/tokens", ada.id + 1000),
-        // A kind is no holder's when it holds the `:` that ends it in `<kind>:<id>`...
+        // A kind is no holder's when it holds the `:` that ends it in `<kind>:<id>`.
         format!("/oversight/mcp/holders/us:er/{}/tokens", ada.id),
         format!("/oversight/mcp/holders/user:{}/{}/tokens", ada.id, ada.id),
     ] {
@@ -270,7 +270,7 @@ async fn a_holder_filter_that_names_no_holder_is_dropped_like_every_unreadable_f
 }
 
 // No holder's kind nor tool's name holds a control character, and the database refuses a NUL: such a filter is
-// dropped as one that doesn't parse, rather than ending in an error...
+// dropped as one that doesn't parse, rather than ending in an error.
 #[laravel::test(app = common::create)]
 async fn a_filter_with_a_control_character_is_dropped_like_every_unreadable_filter(
     app: Application,
@@ -312,7 +312,7 @@ async fn a_filter_with_a_control_character_is_dropped_like_every_unreadable_filt
         1
     );
 
-    // ...and a holder's kind in the path names nobody.
+    // And a holder's kind in the path names nobody.
     app.delete(format!("/oversight/mcp/holders/us%00er/{}/tokens", ada.id))
         .header("accept", "application/json")
         .acting_as(&olga)
@@ -459,7 +459,7 @@ async fn only_a_change_made_in_the_browser_names_who_made_it(app: Application) -
     let olga = admin("Olga").await?;
     let ada = User::named("Ada").await?;
     record_from_browser(&olga, &ada, "tokens_issue", json!({ "name": "New" })).await?;
-    // A tool that takes a field `by`, called through a token: the client chose it...
+    // A tool that takes a field `by`, called through a token: the client chose it.
     let forged = json!({ "by": { "kind": USER, "id": olga.id, "name": "Olga" }, "body": "Milk" });
     let from_token = logged(&ada, forged.clone()).await?;
 

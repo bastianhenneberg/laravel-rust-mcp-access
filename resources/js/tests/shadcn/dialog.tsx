@@ -1,6 +1,6 @@
 import { type ComponentProps, type ReactNode } from 'react';
 
-// One dialog at a time in a test, so its title can name it by a fixed id...
+// One dialog at a time in a test, so its title can name it by a fixed id.
 export function Dialog({
     open,
     children,
@@ -12,12 +12,8 @@ export function Dialog({
     return open ? children : null;
 }
 
-export function DialogContent({ className, children }: { className?: string; children: ReactNode }) {
-    return (
-        <div role="dialog" aria-labelledby="dialog-title" className={className}>
-            {children}
-        </div>
-    );
+export function DialogContent({ role = 'dialog', ...props }: ComponentProps<'div'>) {
+    return <div role={role} aria-labelledby="dialog-title" {...props} />;
 }
 
 export function DialogHeader(props: ComponentProps<'div'>) {

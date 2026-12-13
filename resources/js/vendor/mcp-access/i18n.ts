@@ -5,7 +5,7 @@ import { toasts } from './toasts';
 type Translations = { [key: string]: string | Translations };
 
 // The package's own wording. An application overrides any of it under the same key in the
-// translations it shares with every page...
+// translations it shares with every page.
 const en = {
     ...toasts.en,
     'mcp-access.tokens.title': 'MCP access',
@@ -218,17 +218,19 @@ function shared(translations: Translations | undefined, key: string): string | u
 
 export function useTranslation() {
     const { locale, translations } = usePage<{ locale?: string; translations?: Translations }>().props;
-    const language = locale?.split('-')[0] ?? 'en';
+    // Laravel names locales with an underscore ("pt_BR"), BCP 47 with a hyphen ("pt-BR"): the language comes first in both.
+    const language = locale?.split(/[-_]/)[0] || 'en';
 
     return {
         locale: language,
+        // `:count` and `:counter` are two placeholders, so each is replaced by its whole name.
         t: (key: MessageKey, replace: Record<string, string | number> = {}) =>
-            Object.entries(replace).reduce(
-                (result, [name, value]) => result.replaceAll(`:${name}`, String(value)),
-                shared(translations, key) ?? (messages[language] ?? en)[key],
+            (shared(translations, key) ?? (messages[language] ?? en)[key]).replace(
+                /:(\w+)/g,
+                (placeholder, name: string) => (Object.hasOwn(replace, name) ? String(replace[name]) : placeholder),
             ),
         // An application declares its areas with a label that is either the text itself or the key of its
-        // translation...
+        // translation.
         label: (label: string) => shared(translations, label) ?? label,
     };
 }

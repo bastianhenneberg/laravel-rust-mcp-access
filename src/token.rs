@@ -9,18 +9,8 @@ use serde::Serialize;
 use unicode_general_category::{GeneralCategory, get_general_category};
 
 use crate::area::{Access, Areas, McpArea, McpHolder, WRITE, reachable};
+use crate::messages::{AREA_CLOSED, AREAS_REQUIRED, WRITE_CLOSED};
 use crate::settings::McpSettings;
-
-/// The error under `areas` when a new token would reach none. Listed in [`MESSAGES`](crate::MESSAGES).
-pub const AREAS_REQUIRED: &str = "Choose at least one area.";
-
-/// The error under `areas` when a new token would reach an area its holder may not reach or grant, or one switched off.
-/// Listed in [`MESSAGES`](crate::MESSAGES).
-pub const AREA_CLOSED: &str = "You have no access to this area.";
-
-/// The error under `access` when a new token would write, but its holder may not grant [`WRITE`]. Listed in
-/// [`MESSAGES`](crate::MESSAGES).
-pub const WRITE_CLOSED: &str = "You may only give a token read access.";
 
 /// How recently a token must have been used to count as connected. MCP over HTTP keeps no connection open, so
 /// "connected" means a client used it this recently.
@@ -312,7 +302,7 @@ impl ListedToken {
     /// As listed among the tokens of everyone: with whose it is, under `name`, where to see them, if anywhere, and
     /// what they are, such as "Service account", when the application has more than one kind of holder.
     #[must_use]
-    pub fn held_by(self, name: String, href: Option<String>, kind: Option<String>) -> Self {
+    pub(crate) fn held_by(self, name: String, href: Option<String>, kind: Option<String>) -> Self {
         Self {
             holder: Some(ListedHolder { name, href, kind }),
             ..self

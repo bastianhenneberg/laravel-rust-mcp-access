@@ -123,7 +123,7 @@ describe.each(['de', 'en'])('MCP tokens (%s)', (locale) => {
 
         const holder = { name: 'Import', href: '/administration/service-accounts/1/edit', kind: 'Service account' };
         render(<McpTokenList tokens={[{ ...token, id: 9, holder }]} />, { wrapper: Ui });
-        // In its own column from `sm` on, and under the token's name on a phone...
+        // In its own column from `sm` on, and under the token's name on a phone.
         const named = screen.getAllByRole('link', { name: 'Import' });
         expect(named).toHaveLength(2);
         expect(named.map((link) => Boolean(link.closest('.sm\\:hidden')))).toEqual([false, true]);
@@ -221,7 +221,7 @@ describe.each(['de', 'en'])('MCP tokens (%s)', (locale) => {
         const user = renderSection();
 
         await user.click(screen.getByRole('button', { name: t('revoke_label', { name: token.name }) }));
-        const dialog = screen.getByRole('dialog', { name: t('revoke_title', { name: token.name }) });
+        const dialog = screen.getByRole('alertdialog', { name: t('revoke_title', { name: token.name }) });
         expect(remove).not.toHaveBeenCalled();
 
         await user.click(within(dialog).getByRole('button', { name: t('revoke') }));

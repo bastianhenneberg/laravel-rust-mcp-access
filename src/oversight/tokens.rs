@@ -13,7 +13,7 @@ use laravel::pagination::Paginator;
 use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::listing::{Direction, Pages};
+use super::listing::{Direction, PageLinks};
 use laravel_rust_api_tokens::{ApiToken, revoke_tokens_held_by};
 
 use super::{Administration, Asking, Described, Holder, Revoked, Visible};
@@ -26,6 +26,7 @@ const PER_PAGE: u64 = 25;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpTokenStatus"))]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum TokenStatus {
     /// Used within the last ten minutes: MCP over HTTP keeps no connection open.
     Connected,
@@ -44,6 +45,7 @@ impl TokenStatus {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpTokenSort"))]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum TokenSort {
     /// When it was used last, never used ones at the end.
     #[default]
@@ -190,7 +192,7 @@ struct Asked {
 struct Listed {
     /// The tokens on this page, each with where to revoke it, if the person asking may.
     tokens: Vec<ListedToken>,
-    pages: Pages,
+    pages: PageLinks,
     /// What the list is narrowed to and sorted by.
     query: Asked,
     /// Everyone the person asking may see who holds a token, and the one filtered by.
@@ -213,20 +215,11 @@ struct Listed {
 pub async fn index(Query(filter): Query<TokenFilter>, request: Request) -> laravel::Result<Response> {
     let administration = laravel::resolve::<Administration>().await?;
     let visible = administration.0.visible(&request).await?.condition();
-    let (pages, found) = Pages::of(within(visible.clone(), &filter).await?)?;
-
-    let with_tokens: BTreeSet<Holder> = db::table("api_tokens")
-        .select(["holder_type", "holder_id"])
-        .distinct()
-        .filter(visible)
-        .get::<(String, i64)>()
-        .await?
-        .into_iter()
-        .map(|(kind, id)| Holder::new(kind, id))
-        .collect();
+    let (pages, found) = PageLinks::of(within(visible.clone(), &filter).await?)?;
+    let with_tokens = holders_with_tokens(visible).await?;
     let chosen = filter.holder();
-    // Who is on this page and in the filter, asked about at once...
-    let mut asked: BTreeSet<Holder> = with_tokens.clone();
+    // Who is on this page and in the filter, asked about at once.
+    let mut asked = with_tokens.clone();
     asked.extend(
         found
             .iter()
@@ -237,45 +230,13 @@ pub async fn index(Query(filter): Query<TokenFilter>, request: Request) -> larav
         .0
         .describe(&request, asked.into_iter().collect(), Asking::Revoking)
         .await?;
-
-    let areas = laravel::resolve::<Areas>().await?;
-    let mut clients = last_clients_of(&found).await?;
-    let mut tokens = Vec::new();
-    for token in found {
-        let holder = Holder::new(&token.holder_type, token.holder_id);
-        let Some(owner) = described.get(&holder) else {
-            continue;
-        };
-        let revoke = route!(destroy, &token)?;
-        let client = clients.remove(&token.id);
-        let listed = ListedToken::listed(token, client, &areas, revoke).held_by(
-            owner.name.clone(),
-            owner.href.clone(),
-            administration.0.kind_label(&holder.kind),
-        );
-        tokens.push(if owner.may_revoke { listed } else { listed.locked() });
-    }
+    let tokens = listed(&administration, &described, found).await?;
 
     let chosen = match chosen {
         Some(holder) if named(&administration, &request, &described, &with_tokens, &holder).await? => Some(holder),
         _ => None,
     };
-    let mut holders: Vec<Choice<HolderKey>> = with_tokens
-        .iter()
-        .chain(chosen.iter())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .filter_map(|holder| {
-            let owner = described.get(holder)?;
-            Some(Choice::holder(&administration, holder.clone(), &owner.name))
-        })
-        .collect();
-    holders.sort_by(|a, b| {
-        a.name
-            .cmp(&b.name)
-            .then(a.id.0.kind.cmp(&b.id.0.kind))
-            .then(a.id.0.id.cmp(&b.id.0.id))
-    });
+    let holders = choices(&administration, &described, &with_tokens, chosen.as_ref());
     let (sort, direction) = filter.sorting();
     let owner = chosen
         .as_ref()
@@ -307,6 +268,73 @@ pub async fn index(Query(filter): Query<TokenFilter>, request: Request) -> larav
     }
 
     Ok(Json(listed).into_response())
+}
+
+/// Every holder with a token the person asking may see.
+async fn holders_with_tokens(visible: Condition) -> laravel::Result<BTreeSet<Holder>> {
+    let holders = db::table("api_tokens")
+        .select(["holder_type", "holder_id"])
+        .distinct()
+        .filter(visible)
+        .get::<(String, i64)>()
+        .await?;
+
+    Ok(holders.into_iter().map(|(kind, id)| Holder::new(kind, id)).collect())
+}
+
+/// The tokens of a page as it lists them: with whose they are, and without the URL that revokes them for whoever may
+/// only look. A token whose holder the application doesn't describe is left out.
+async fn listed(
+    administration: &Administration,
+    described: &HashMap<Holder, Described>,
+    found: Vec<ApiToken>,
+) -> laravel::Result<Vec<ListedToken>> {
+    let areas = laravel::resolve::<Areas>().await?;
+    let mut clients = last_clients_of(&found).await?;
+    let mut tokens = Vec::new();
+    for token in found {
+        let holder = Holder::new(&token.holder_type, token.holder_id);
+        let Some(owner) = described.get(&holder) else {
+            continue;
+        };
+        let revoke = route!(destroy, &token)?;
+        let client = clients.remove(&token.id);
+        let listed = ListedToken::listed(token, client, &areas, revoke).held_by(
+            owner.name.clone(),
+            owner.href.clone(),
+            administration.0.kind_label(&holder.kind),
+        );
+        tokens.push(if owner.may_revoke { listed } else { listed.locked() });
+    }
+
+    Ok(tokens)
+}
+
+/// The holders the filter offers, by name: those with tokens, and the one chosen.
+fn choices(
+    administration: &Administration,
+    described: &HashMap<Holder, Described>,
+    with_tokens: &BTreeSet<Holder>,
+    chosen: Option<&Holder>,
+) -> Vec<Choice<HolderKey>> {
+    let mut holders: Vec<Choice<HolderKey>> = with_tokens
+        .iter()
+        .chain(chosen)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|holder| {
+            let owner = described.get(holder)?;
+            Some(Choice::holder(administration, holder.clone(), &owner.name))
+        })
+        .collect();
+    holders.sort_by(|a, b| {
+        a.name
+            .cmp(&b.name)
+            .then(a.id.0.kind.cmp(&b.id.0.kind))
+            .then(a.id.0.id.cmp(&b.id.0.id))
+    });
+
+    holders
 }
 
 /// Whether the person asking may learn the name of `holder`, which a filter asks for: if they may see it at all, and
@@ -379,7 +407,7 @@ pub async fn revoke_all(Params((kind, id)): Params<(String, i64)>, request: Requ
     let holder = format!("{kind}:{id}").parse::<Holder>().ok().or_abort(404)?;
     let holder = revocable(&administration, &request, holder).await?;
 
-    let count = revoke_tokens_held_by(&holder.kind, holder.id).await?;
+    let count = revoke_tokens_held_by(&holder).await?;
     administration.0.revoked(&request, &holder, Revoked::All(count)).await?;
 
     #[cfg(feature = "ui")]

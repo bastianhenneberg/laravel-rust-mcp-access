@@ -70,7 +70,7 @@ export function McpTokensSection({
     const flashed = (usePage() as { flash?: { mcp_token?: Shown } }).flash?.mcp_token;
     const [creating, setCreating] = useState(false);
     const [seen, setSeen] = useState<McpToken[]>();
-    // Shown on the page its creation led to, until its owner says they have it...
+    // Shown on the page its creation led to, until its owner says they have it.
     const shown = seen !== mcp.tokens ? flashed : undefined;
 
     return (
@@ -163,7 +163,7 @@ export function McpTokenList({
                   {
                       id: 'holder',
                       header: t('mcp-access.tokens.columns.holder'),
-                      // On a phone the holder stands under the token's name, leaving room for revoking...
+                      // On a phone the holder stands under the token's name, leaving room for revoking.
                       showFrom: 'sm' as const,
                       cell: holderOf,
                   },
@@ -222,7 +222,7 @@ export function McpTokenList({
             id: 'created',
             header: t('mcp-access.tokens.columns.created'),
             sortable: 'desc-first',
-            // Within an account's page the list has a third less room than in everyone's...
+            // Within an account's page the list has a third less room than in everyone's.
             showFrom: everyones ? 'lg' : '2xl',
             cell: (token) => date(token.created_at),
         },
@@ -232,7 +232,7 @@ export function McpTokenList({
             showFrom: 'lg',
             cell: (token) => date(token.expires_at),
         },
-        // Without a token to revoke, as for whoever may only look, the column would stand empty...
+        // Without a token to revoke, as for whoever may only look, the column would stand empty.
         ...(tokens.some((token) => token.revoke)
             ? [
                   {

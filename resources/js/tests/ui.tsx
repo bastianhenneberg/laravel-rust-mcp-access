@@ -3,7 +3,7 @@ import { type ReactNode } from 'react';
 import { type McpTableProps, McpAccessUi } from '../vendor/mcp-access/ui';
 
 // A plain table in place of the application's: the tests check the package's components, not how an
-// application draws its lists...
+// application draws its lists.
 function DataTable<T extends object>({ label, columns, rows, rowKey, empty, filters, actions }: McpTableProps<T>) {
     return (
         <>

@@ -52,7 +52,7 @@ async fn switching_on_the_page_leads_back_to_it_with_a_toast(app: Application) -
     let mut ada = User::named("Ada").await?;
     update!(ada { is_admin: true }).await?;
 
-    // As Inertia's router sends it: a JSON body from a page that wants a page back...
+    // As Inertia's router sends it: a JSON body from a page that wants a page back.
     app.put("/admin/mcp/settings")
         .acting_as(&ada)
         .json(json!({ "enabled": true, "areas": { "admin": "off" } }))

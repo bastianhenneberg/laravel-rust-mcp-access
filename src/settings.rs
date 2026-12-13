@@ -14,6 +14,7 @@ use crate::switch::endpoint;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpAreaState"))]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum AreaState {
     /// As far as each token and its holder may.
     #[default]
@@ -57,7 +58,7 @@ impl McpSettings {
         let stored = feature::value(area_states).await?;
         if !feature::active(areas_stored).await? {
             // Noted only once the states are stored, by this or an earlier version: a request reading them for the
-            // first time at the same moment would otherwise take the note for states that are gone...
+            // first time at the same moment would otherwise take the note for states that are gone.
             feature::activate(areas_stored).await?;
         }
         let areas = if let Some(stored) = stored {
@@ -202,7 +203,7 @@ const UNREADABLE: &str = "unreadable";
 // states it can't read as JSON, and stores what it returns in their place: only where none were ever stored does it
 // open every area. Otherwise it answers with a value that closes every area, so that no reader fails, not even one
 // that reads every feature at once. It doesn't warn: a reader that loses the race to store the first states asks it,
-// too, and then reads what the winner stored...
+// too, and then reads what the winner stored.
 #[flag(name = "mcp-access_areas")]
 async fn area_states() -> laravel::Result<Option<Value>> {
     if feature::active(areas_stored).await? {

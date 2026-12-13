@@ -27,6 +27,7 @@ use crate::McpHolder;
 /// Whose tokens and log entries someone may learn of. Everyone else is left out of every list, count and filter, and
 /// asking for them by id answers as if they didn't exist.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Visible {
     /// Everyone's.
     Everyone,
@@ -83,6 +84,7 @@ pub struct Described {
 
 /// What a page needs to know of the holders it asks [`McpAdministration::describe`] about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Asking {
     /// How they show: the log, which revokes nothing.
     Names,
@@ -92,6 +94,7 @@ pub enum Asking {
 
 /// What was revoked, as [`McpAdministration::revoked`] hears of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Revoked {
     /// One token, by its name.
     Token(String),

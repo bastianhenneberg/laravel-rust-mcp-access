@@ -51,7 +51,7 @@ describe.each(['de', 'en'])('MCP actions (%s)', (locale) => {
         renderIn(<McpActionsSection actions={[done, denied]} />);
 
         expect(screen.getByRole('heading', { name: t('title') })).toBeTruthy();
-        // Whole, and on a narrow screen broken only after a word...
+        // Whole, and on a narrow screen broken only after a word.
         expect(screen.getByText('users_update').querySelector('wbr')).toBeTruthy();
         expect(screen.getByText(t('outcomes.done'))).toBeTruthy();
         expect(screen.getByText(t('outcomes.denied'))).toBeTruthy();
@@ -83,7 +83,7 @@ describe.each(['de', 'en'])('MCP actions (%s)', (locale) => {
         expect(screen.getByText(t('via_browser'))).toBeTruthy();
         unmount();
 
-        // ...and by whom, when the log says so...
+        // And by whom, when the log says so.
         renderIn(<McpActionLog actions={[{ ...browser, by: 'Olga' }]} holders />);
         expect(screen.getByText(t('via_browser_by', { name: 'Olga' }))).toBeTruthy();
     });

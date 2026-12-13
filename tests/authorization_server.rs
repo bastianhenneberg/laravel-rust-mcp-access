@@ -24,6 +24,53 @@ async fn list_tools(app: &Application, token: Option<&str>) -> TestResponse {
         .await
 }
 
+/// The application at `https://app.example`, whose endpoint clients also reach as `mcp.example.org`.
+fn authorized_on_two_hosts() -> Application {
+    common::configure_with(|provider| provider.authorized_by(ISSUER).trust_hosts(["mcp.example.org"]))
+        .with_envs([("APP_URL", "https://app.example")])
+        .create()
+}
+
+// The resource is APP_URL's whatever host a request names: a token bound to the other name, which only that name's
+// requests would have counted as this endpoint's, works nowhere.
+#[laravel::test(app = authorized_on_two_hosts)]
+async fn the_resource_is_app_urls_whatever_host_a_request_names(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let issue = async |resource: &str| -> laravel::Result<String> {
+        let token = ada
+            .create_token("Agent")
+            .abilities([Area::Notes.ability()])
+            .for_resource(resource)
+            .expires_in_minutes(60)
+            .await?;
+        Ok(token.plain_text_token.expose().to_owned())
+    };
+    let at = |token: &str| {
+        app.post("/mcp")
+            .header("host", "mcp.example.org")
+            .header("authorization", format!("Bearer {token}"))
+            .header("mcp-protocol-version", "2025-11-25")
+            .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
+    };
+
+    assert_eq!(resource(), "https://app.example/mcp");
+    at(&issue("https://app.example/mcp").await?).await.assert_ok();
+    at(&issue("https://mcp.example.org/mcp").await?)
+        .await
+        .assert_unauthorized()
+        .assert_header(
+            "www-authenticate",
+            r#"Bearer error="invalid_token", resource_metadata="https://app.example/.well-known/oauth-protected-resource/mcp", scope="notes""#,
+        );
+    app.get("/.well-known/oauth-protected-resource/mcp")
+        .header("host", "mcp.example.org")
+        .await
+        .assert_ok()
+        .assert_json(json!({ "resource": "https://app.example/mcp" }));
+
+    Ok(())
+}
+
 // The metadata names the scopes a client may ask for at once: the areas ticked for a new token and writing, not `admin`,
 // which a person ticks on purpose. A client gets it by asking for it.
 #[laravel::test(app = authorized)]
@@ -181,7 +228,7 @@ async fn a_client_that_may_only_read_is_asked_to_allow_writing_when_a_tool_write
             "id": 7,
             "error": {
                 "code": -32000,
-                "message": "This tool changes data, and the token may only read: sign in again and allow mcp:write.",
+                "message": "[mcp-access.needs_write] This tool changes data, and the token may only read: sign in again and allow mcp:write.",
             },
         }));
     assert_eq!(Note::query().count().await?, 0);

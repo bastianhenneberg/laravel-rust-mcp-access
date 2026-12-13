@@ -26,8 +26,8 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 
 - Rust 1.99 or newer
 - `laravel-rust` 0.3 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switches are kept
-- `laravel-rust-api-tokens` 0.5, set up as its README says, for the same holder type
-- With `ui`: `laravel-rust-wayfinder` 0.3 in the application, with its `WayfinderServiceProvider`, for the pages' types
+- `laravel-rust-api-tokens` 0.6, set up as its README says, for the same holder type
+- With `ui`: `laravel-rust-wayfinder` 0.3.2 or newer in the application, with its `WayfinderServiceProvider`, for the pages' types
 - `schemars` 1, to derive the schema of your tools' arguments
 - A `users` table, or whatever holds your tokens. PostgreSQL, MySQL 8.4, MariaDB 11.8 and SQLite are tested.
 
@@ -148,7 +148,7 @@ A token reaches an area while it has the area's ability and its holder may still
 
 Every API token of the application counts, whatever it was issued for: one with an area's ability, or with `*`, reaches the area as far as its holder may, and one without any reaches nothing. An ability is known by its name alone, so an application ability given later under the name of an area you dropped comes back to life in the tokens that still carry it.
 
-`speaking`, `translate` and `translate_errors` are optional: they run a request in the user's language and translate what the package tells a client (`Notice`, with keys such as `mcp-access.not_found`) and validation messages. `mcp-access.try_again_in`, the time to wait, is a plural message: translate a notice with a `count()` by it, such as `trans_choice(notice.key(), count, ())` with `laravel-rust-localization` 0.2, which fills in `:count` (`{"one": "… in :count second.", "other": "… in :count seconds."}`).
+`speaking`, `translate` and `translate_errors` are optional: they run a request in the user's language and translate what the package tells a client (`Notice`, with keys such as `mcp-access.not_found`, among them `mcp-access.needs_write`, the request to sign in again with writing) and validation messages. `Notice::ALL` lists one of each, for a test of yours that every one is translated. `mcp-access.try_again_in`, the time to wait, is a plural message: translate a notice with a `count()` by it, such as `trans_choice(notice.key(), count, ())` with `laravel-rust-localization` 0.4 or 0.5, which fills in `:count` (`{"one": "… in :count second.", "other": "… in :count seconds."}`).
 
 Log entries keep the holder's kind and key rather than a foreign key, so the log stays readable after an account is gone. Revoke an account's tokens with it, as the API tokens' README says.
 
@@ -249,7 +249,7 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 
 The endpoint then publishes its metadata at `/.well-known/oauth-protected-resource/mcp` (RFC 9728), with the server and the scopes a client asks for to begin with, and a request without a working token gets `WWW-Authenticate: Bearer resource_metadata="…", scope="…"`. The metadata names the abilities of the areas marked `.preselected()` and `mcp:write`; the challenge names those areas alone, to read them, as MCP asks for the least a client needs. An area a person ticks on purpose, such as one for the administration, isn't named, and a client gets it only by asking for it, where its holder may give it. Without any area marked `.preselected()`, the metadata names `mcp:write` alone and the challenge no scope, and a client's token reaches no area until its holder ticks one.
 
-A client asks for writing when it needs it (MCP authorization, step-up). Its token, bound to the endpoint, without `mcp:write`, also lists the tools that write in an area that is fully on, where its holder may grant `mcp:write`; calling one gets `403` and `WWW-Authenticate: Bearer error="insufficient_scope", scope="<the token's abilities> mcp:write", resource_metadata="…", error_description="…"` (RFC 6750 §3.1), with a JSON-RPC error of the same words for the request's `id`. The tool doesn't run and nothing is logged; the client signs in again, its holder consents to writing, and it calls the tool once more. Claude Code does so by itself; Codex ends the call with "Insufficient scope" and gets writing with `codex mcp login <name> --scopes …` or from the start, as it asks for the metadata's scopes. A token issued on a page keeps what it was given: one that only reads doesn't see the tools that write. The server's tokens are bound to `resource()`, the endpoint's URL, and work nowhere else; the tokens people issue themselves keep working. Without `authorized_by` nothing of this exists.
+A client asks for writing when it needs it (MCP authorization, step-up). Its token, bound to the endpoint, without `mcp:write`, also lists the tools that write in an area that is fully on, where its holder may grant `mcp:write`; calling one gets `403` and `WWW-Authenticate: Bearer error="insufficient_scope", scope="<the token's abilities> mcp:write", resource_metadata="…", error_description="…"` (RFC 6750 §3.1), with a JSON-RPC error for the request's `id` that says the same in the holder's language (`Notice::NeedsWrite`). The tool doesn't run and nothing is logged; the client signs in again, its holder consents to writing, and it calls the tool once more. Claude Code does so by itself; Codex ends the call with "Insufficient scope" and gets writing with `codex mcp login <name> --scopes …` or from the start, as it asks for the metadata's scopes. A token issued on a page keeps what it was given: one that only reads doesn't see the tools that write. The server's tokens are bound to `resource()`, the endpoint's URL under `APP_URL` whatever host a request names, and work nowhere else; the tokens people issue themselves keep working. Without `authorized_by` nothing of this exists.
 
 ## Tools
 
@@ -433,6 +433,16 @@ Timestamps are `string`, as serde sends them; a logged call's `arguments` are an
 
 After `cargo update`, run `laravel mcp-access:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do. Then `laravel wayfinder:generate`, for their props.
 
+## Upgrading from 0.8
+
+Raise this dependency to `0.9`, with laravel-rust-api-tokens `0.6` in the same step (see its CHANGELOG), and with `ui` run `laravel mcp-access:ui`, then `laravel wayfinder:generate`:
+
+1. Translate `mcp-access.needs_write` in each language: a client that may only read and calls a tool that writes now reads it in its holder's language in the JSON-RPC error. `WWW-Authenticate` keeps the English, as its `error_description` allows ASCII only.
+2. A `match` of your own on `Access`, `AreaState`, `Origin`, `Outcome`, `TokenStatus`, `TokenSort`, `ActionSort`, `Visible`, `Asking` or `Revoked` needs an arm for what a later version adds, such as `_ => …`. `Direction` stays as it is.
+3. `SecretFields` and `ListedToken::held_by` are no longer public: give secret fields with `secret_fields(..)` on the provider, as before. `MenuItem` is laravel-rust-support's, with the same fields.
+4. The resource tokens are bound to is `APP_URL`'s `/mcp`, whatever host a request names. An application whose clients reach the endpoint under another name, through `trust_hosts`, and whose authorization server bound tokens to that name: those tokens stop working, and their clients sign in again, now for `APP_URL`'s resource.
+5. A refused host or origin answers with the request's `id` in its JSON-RPC error, as every other error of the endpoint does, instead of `null`.
+
 ## Upgrading from 0.7
 
 Raise this dependency to `0.8`, and with `ui` run `laravel mcp-access:ui`. Nothing in your code changes; clients see three answers change:
@@ -469,6 +479,10 @@ Raise the version to `0.4`, with laravel-rust-api-tokens `0.4`. The compiler sho
 5. `menu()` is async and returns a `Result`: `menu().await?`. It lists only the settings while MCP is off.
 6. Take your schedule line for `prune` out: the package prunes its log itself, after 365 days unless
    `keep_log_for` says otherwise.
+
+## Upgrading from 0.2
+
+Raise this dependency to `0.3` together with laravel-rust-api-tokens `0.3`, and run `laravel migrate` for the new column of the API tokens. Mount `routes` among the API routes without a prefix (`api_prefix("")`), so the endpoint's metadata lands at `/.well-known/oauth-protected-resource/mcp`, where a client looks for it. Without `authorized_by` the endpoint answers as before, and tokens issued before keep working.
 
 ## Upgrading from 0.1
 

@@ -149,7 +149,7 @@ async fn stored_areas() -> laravel::Result<Option<String>> {
 
 #[laravel::test(app = stored_in_the_database)]
 async fn the_switches_are_saved_together_or_not_at_all(_app: Application) -> laravel::Result<()> {
-    // A trigger makes the database refuse, and MySQL commits the test's transaction when one is created...
+    // A trigger makes the database refuse, and MySQL commits the test's transaction when one is created.
     let driver = laravel::db::default_connection()?.driver();
     if matches!(driver, Driver::MySql | Driver::MariaDb) {
         return Ok(());
@@ -167,7 +167,7 @@ async fn the_switches_are_saved_together_or_not_at_all(_app: Application) -> lar
     let before = stored().await?;
     assert_eq!(before, (Some("true".to_owned()), Some("{}".to_owned())));
 
-    // The database refuses the areas' states, as a full disk or a lost connection would...
+    // The database refuses the areas' states, as a full disk or a lost connection would.
     if driver == Driver::Postgres {
         laravel::db::query!(
             "CREATE FUNCTION refuse_areas() RETURNS trigger AS $$
@@ -232,7 +232,7 @@ async fn a_switch_nobody_can_read_closes_its_area(app: Application) -> laravel::
     };
     assert_eq!(states().await, [r#""notes": "on""#, r#""admin": "on""#]);
 
-    // A state this version doesn't know closes only its area...
+    // A state this version doesn't know closes only its area.
     store_areas(r#"{"notes":"aus","admin":"read_only"}"#).await?;
     assert_eq!(states().await, [r#""notes": "off""#, r#""admin": "read_only""#]);
     assert_eq!(
@@ -240,17 +240,17 @@ async fn a_switch_nobody_can_read_closes_its_area(app: Application) -> laravel::
         Some(r#"{"notes":"aus","admin":"read_only"}"#)
     );
 
-    // ...and states that aren't a map close every area...
+    // And states that aren't a map close every area.
     store_areas(r#"["notes"]"#).await?;
     assert_eq!(states().await, [r#""notes": "off""#, r#""admin": "off""#]);
     assert_eq!(stored_areas().await?.as_deref(), Some(r#"["notes"]"#));
 
-    // ...as do states switched off as a flag...
+    // ...as do states switched off as a flag.
     store_areas("false").await?;
     assert_eq!(states().await, [r#""notes": "off""#, r#""admin": "off""#]);
     assert_eq!(stored_areas().await?.as_deref(), Some("false"));
 
-    // ...and states that aren't JSON at all or are gone, which the store replaces with a value that keeps them closed...
+    // And states that aren't JSON at all or are gone, which the store replaces with a value that keeps them closed.
     store_areas("kaputt").await?;
     assert_eq!(states().await, [r#""notes": "off""#, r#""admin": "off""#]);
     assert_eq!(stored_areas().await?.as_deref(), Some(r#""unreadable""#));
@@ -261,7 +261,7 @@ async fn a_switch_nobody_can_read_closes_its_area(app: Application) -> laravel::
     assert_eq!(states().await, [r#""notes": "off""#, r#""admin": "off""#]);
     assert_eq!(stored_areas().await?.as_deref(), Some(r#""unreadable""#));
 
-    // ...until whoever looks after MCP saves them again...
+    // ...until whoever looks after MCP saves them again.
     app.put("/admin/mcp/settings")
         .header("accept", "application/json")
         .acting_as(&ada)
@@ -319,7 +319,7 @@ async fn switches_an_earlier_version_stored_close_once_they_cant_be_read(app: Ap
             .header("accept", "application/json")
             .acting_as(&ada)
     };
-    // An earlier version stored the states without noting that it did, and the first request since reads them...
+    // An earlier version stored the states without noting that it did, and the first request since reads them.
     settings().await.assert_ok();
     laravel::db::table("features")
         .filter(laravel::db::col("name").eq("mcp-access_areas_stored"))
@@ -328,7 +328,7 @@ async fn switches_an_earlier_version_stored_close_once_they_cant_be_read(app: Ap
     store_areas(r#"{"notes":"on","admin":"on"}"#).await?;
     assert!(listed_tools(&app, &token).await.contains(&"notes_add".to_owned()));
 
-    // ...so states that can't be read later close every area, on the page and for tokens...
+    // ...so states that can't be read later close every area, on the page and for tokens.
     store_areas("kaputt").await?;
     let page = settings().await.assert_ok().json();
     assert_eq!(page["areas"][0]["state"], "off");
@@ -399,7 +399,7 @@ async fn reading_every_feature_first_on_a_fresh_installation_notes_no_states_as_
 ) -> laravel::Result<()> {
     let all = laravel::feature::all().await?;
 
-    // Noted as stored, states that go missing later would close every area, though nobody ever switched one...
+    // Noted as stored, states that go missing later would close every area, though nobody ever switched one.
     assert_ne!(all["mcp-access_areas_stored"], true);
     let noted: Option<String> = laravel::db::table("features")
         .filter(laravel::db::col("name").eq("mcp-access_areas_stored"))

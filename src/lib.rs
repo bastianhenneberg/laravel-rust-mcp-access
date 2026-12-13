@@ -10,6 +10,7 @@
 //! and grant, and among those only what the holder may do there themselves, which the application decides through
 //! [`McpHolder`]. Each [`Tool`] does what a page of the application does, through the same code. The tokens are
 //! those of `laravel-rust-api-tokens`, which issues, checks and limits them.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(
     missing_docs,
     missing_debug_implementations,
@@ -25,6 +26,7 @@ mod commands;
 pub mod events;
 mod host;
 mod menu;
+mod messages;
 mod notice;
 pub mod oversight;
 mod resource;
@@ -45,10 +47,13 @@ use laravel::foundation::ServiceProvider;
 use laravel::http::middleware::LimitBody;
 use laravel::prelude::*;
 
+use crate::audit::SecretFields;
+
 pub use administration::SwitchedSettings;
 pub use area::{Access, McpArea, McpHolder, OfferedArea, WRITE, abilities, may_grant, offered_to};
-pub use audit::{McpAction, Origin, Outcome, SecretFields, prune, record_from_browser};
+pub use audit::{McpAction, Origin, Outcome, prune, record_from_browser};
 pub use menu::{MenuItem, menu};
+pub use messages::{AREA_CLOSED, AREAS_REQUIRED, ARGUMENTS_UNREADABLE, MESSAGES, WRITE_CLOSED};
 pub use notice::Notice;
 pub use oversight::actions::ListedAction;
 pub use oversight::{
@@ -58,29 +63,15 @@ pub use resource::resource;
 pub use settings::{AreaState, McpSettings};
 pub use switch::endpoint;
 pub use token::{
-    AREA_CLOSED, AREAS_REQUIRED, CONNECTED_WITHIN_MINUTES, ListedToken, NewToken, WRITE_CLOSED, access_of,
-    is_connected, issue, last_clients_of, reaches,
+    CONNECTED_WITHIN_MINUTES, ListedToken, NewToken, access_of, is_connected, issue, last_clients_of, reaches,
 };
-pub use tool::{ARGUMENTS_UNREADABLE, Called, Effect, McpRequest, SwitchedOn, Tool, Tools, arguments, schema};
+pub use tool::{Called, Effect, McpRequest, SwitchedOn, Tool, Tools, arguments, schema};
 #[cfg(feature = "ui")]
 pub use ui::assert_ui_current;
 
 use crate::area::Areas;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
-
-/// The messages of the package's own errors, each with a name to translate it under, such as
-/// `validation.mcp_access_area_closed`.
-///
-/// Issuing a token fails with the API tokens' messages, too, which their package lists.
-/// Translate them by these names, not by their English text, which may change in a patch release; a message added
-/// later joins the list.
-pub const MESSAGES: &[(&str, &str)] = &[
-    ("mcp_access_areas_required", AREAS_REQUIRED),
-    ("mcp_access_area_closed", AREA_CLOSED),
-    ("mcp_access_write_closed", WRITE_CLOSED),
-    ("mcp_access_arguments_unreadable", ARGUMENTS_UNREADABLE),
-];
 
 /// Registers the package's tables, the application's [areas](McpArea) and its [tools](Tool) for holders of type
 /// `U`; add it in the app's `with_providers`, next to the API tokens' provider for the same `U`.
@@ -175,16 +166,10 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
     /// Whether the application's areas and tools make sense, checked when it boots: no two areas or tools of one name.
     fn check(&self) -> laravel::Result<()> {
         if let Some(name) = Areas::of::<U::Area>().duplicate() {
-            return Err(laravel::abort_with(
-                500,
-                format!("The MCP area `{name}` is declared twice."),
-            ));
+            return Err(laravel::Error::msg(format!("The MCP area `{name}` is declared twice.")));
         }
         if let Some(name) = self.tools.duplicate() {
-            return Err(laravel::abort_with(
-                500,
-                format!("The MCP tool `{name}` is declared twice."),
-            ));
+            return Err(laravel::Error::msg(format!("The MCP tool `{name}` is declared twice.")));
         }
 
         Ok(())
@@ -302,3 +287,7 @@ pub fn settings_routes(route: &mut Router) {
             route.put("/mcp/settings", administration::update);
         });
 }
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

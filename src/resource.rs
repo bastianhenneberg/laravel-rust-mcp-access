@@ -1,6 +1,7 @@
 //! The endpoint as an OAuth protected resource: its metadata (RFC 9728) and the challenge that points a client to it,
 //! for an application whose clients may also sign in through an authorization server.
 
+use laravel::config::app::App;
 use laravel::http::header::{CACHE_CONTROL, WWW_AUTHENTICATE};
 use laravel::prelude::*;
 use laravel_rust_api_tokens::{Ability, ApiToken, Rejection, UNAUTHENTICATED};
@@ -15,14 +16,23 @@ pub(crate) struct AuthorizationServer(pub(crate) Option<String>);
 
 /// The endpoint as a resource, the URL a client names when it asks an authorization server for a token
 /// (RFC 8707): tokens bound to it work here and nowhere else.
+///
+/// It is `APP_URL`'s, whatever host a request names, so a
+/// request for another host can't make a token bound to that host count.
 #[must_use]
 pub fn resource() -> String {
-    laravel::url::to("/mcp")
+    at_app_url("/mcp")
 }
 
 /// Where the endpoint's metadata is: RFC 9728 §3.1 puts the resource's path after the well-known name.
 fn metadata_url() -> String {
-    laravel::url::to("/.well-known/oauth-protected-resource/mcp")
+    at_app_url("/.well-known/oauth-protected-resource/mcp")
+}
+
+fn at_app_url(path: &str) -> String {
+    let config = laravel::config();
+
+    format!("{}{path}", config.section::<App>().url.trim_end_matches('/'))
 }
 
 /// The scopes a client asks for to begin with: the abilities of the areas ticked for a new token, to read them. An area a
@@ -125,8 +135,8 @@ fn is_scope_token(name: &str) -> bool {
             .all(|byte| matches!(byte, 0x21 | 0x23..=0x5b | 0x5d..=0x7e))
 }
 
-/// What a client reads when a tool needs [`WRITE`]: in `error_description`, which allows ASCII only, and in the
-/// JSON-RPC error.
+/// What a client reads when a tool needs [`WRITE`]: in `error_description`, which allows ASCII only, and as the English
+/// of [`Notice::NeedsWrite`](crate::Notice::NeedsWrite) in the JSON-RPC error.
 pub(crate) const NEEDS_WRITE: &str =
     "This tool changes data, and the token may only read: sign in again and allow mcp:write.";
 

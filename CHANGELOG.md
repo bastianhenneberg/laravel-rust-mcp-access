@@ -4,6 +4,49 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.9.0 – 2026-12-13
+
+Built on laravel-rust-api-tokens 0.6. The request to sign in again with writing reaches a client in its holder's
+language, every refusal carries the request's `id`, and the resource tokens are bound to no longer follows the host a
+request names.
+
+### Upgrading
+
+See [Upgrading from 0.8](README.md#upgrading-from-08) in the README: raise to `0.9` with laravel-rust-api-tokens
+`0.6`, translate `mcp-access.needs_write`, give a `match` on the package's enums an arm for later variants, and sign
+clients in again whose tokens were bound to another host than `APP_URL`'s.
+
+### Added
+
+- `Notice::NeedsWrite`, `mcp-access.needs_write`: what a client that may only read reads in the JSON-RPC error when it
+  calls a tool that writes, in its holder's language through `McpHolder::translate`.
+
+### Changed
+
+- Requires laravel-rust-api-tokens 0.6 and laravel-rust-support 0.1.2.
+- A refused host or origin answers with the request's `id` in its JSON-RPC error, when its body can be read, as the
+  endpoint's other errors do; the status and the log stay as they were.
+- The public enums are `#[non_exhaustive]`, except `Direction`, which has its two directions for good.
+- `SecretFields` and `ListedToken::held_by`, which only the package itself uses, are no longer public.
+- `MenuItem` is laravel-rust-support's, and the package's messages are declared with its `messages!`.
+- A misdeclared area or tool stops the boot with an error whose text only the log and the console show. A client of a
+  router that boots at its first request got the text as the message of its `500` even without debug mode.
+- The pages' dialog that asks before revoking is an `alertdialog` for assistive technology. The language of a locale
+  such as `pt_BR` is found, a placeholder such as `:count` no longer replaces the start of `:counter` and only the
+  placeholders given are replaced, and a copy the browser refuses no longer says it copied.
+
+### Security
+
+- The resource tokens are bound to (RFC 8707), and the metadata's `resource` and `resource_metadata`, are `APP_URL`'s
+  `/mcp`, whatever host a request names. Before, they followed the request's host: for an application that trusts
+  more than one host, a token bound to one name was refused under the other, and which resource counted was chosen by
+  the request.
+
+### Documentation
+
+- The README names laravel-rust-localization 0.4 or 0.5 and laravel-rust-wayfinder 0.3.2, and has the step from 0.2
+  to 0.3.
+
 ## 0.8.1 – 2026-12-12
 
 ### Changed

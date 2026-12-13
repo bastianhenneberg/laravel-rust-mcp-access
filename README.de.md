@@ -26,8 +26,8 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 
 - Rust 1.99 oder neuer
 - `laravel-rust` 0.3 mit einem Datenbanktreiber und die Tabelle `features` (`laravel::feature::table!()`), in der die Schalter liegen
-- `laravel-rust-api-tokens` 0.5, eingerichtet wie in seiner README, für denselben Inhaber-Typ
-- Mit `ui`: `laravel-rust-wayfinder` 0.3 in der Anwendung, mit seinem `WayfinderServiceProvider`, für die Typen der Seiten
+- `laravel-rust-api-tokens` 0.6, eingerichtet wie in seiner README, für denselben Inhaber-Typ
+- Mit `ui`: `laravel-rust-wayfinder` 0.3.2 oder neuer in der Anwendung, mit seinem `WayfinderServiceProvider`, für die Typen der Seiten
 - `schemars` 1, um das Schema der Argumente deiner Werkzeuge abzuleiten
 - Eine Tabelle `users`, oder was sonst deine Tokens hält. Getestet sind PostgreSQL, MySQL 8.4, MariaDB 11.8 und SQLite.
 
@@ -147,7 +147,7 @@ Ein Token erreicht einen Bereich, solange es dessen Fähigkeit hat und sein Inha
 
 Jedes API-Token der Anwendung zählt, wofür es auch ausgestellt wurde: Eines mit der Fähigkeit eines Bereichs oder mit `*` erreicht den Bereich, soweit sein Inhaber darf, und eines ohne erreicht nichts. Eine Fähigkeit erkennt man allein an ihrem Namen; vergibt die Anwendung später eine eigene Fähigkeit unter dem Namen eines gestrichenen Bereichs, lebt sie in den Tokens wieder auf, die ihn noch tragen.
 
-`speaking`, `translate` und `translate_errors` sind freiwillig: Sie führen eine Anfrage in der Sprache des Benutzers aus und übersetzen, was das Paket einem Client sagt (`Notice`, mit Schlüsseln wie `mcp-access.not_found`), und die Meldungen der Validierung. `mcp-access.try_again_in`, die Wartezeit, ist eine Plural-Meldung: Übersetze eine Notice mit `count()` danach, etwa mit `trans_choice(notice.key(), count, ())` aus `laravel-rust-localization` 0.2, das `:count` einsetzt (`{"one": "… in :count Sekunde.", "other": "… in :count Sekunden."}`).
+`speaking`, `translate` und `translate_errors` sind freiwillig: Sie führen eine Anfrage in der Sprache des Benutzers aus und übersetzen, was das Paket einem Client sagt (`Notice`, mit Schlüsseln wie `mcp-access.not_found`, darunter `mcp-access.needs_write`, die Bitte, sich mit Schreibrecht neu anzumelden), und die Meldungen der Validierung. `Notice::ALL` führt eine von jeder auf, für einen Test von dir, dass jede übersetzt ist. `mcp-access.try_again_in`, die Wartezeit, ist eine Plural-Meldung: Übersetze eine Notice mit `count()` danach, etwa mit `trans_choice(notice.key(), count, ())` aus `laravel-rust-localization` 0.4 oder 0.5, das `:count` einsetzt (`{"one": "… in :count Sekunde.", "other": "… in :count Sekunden."}`).
 
 Protokolleinträge halten Art und Schlüssel des Inhabers statt eines Fremdschlüssels, damit das Protokoll lesbar bleibt, wenn ein Konto weg ist. Widerrufe die Tokens eines Kontos mit ihm, wie die README der API-Tokens sagt.
 
@@ -248,7 +248,7 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 
 Der Endpunkt veröffentlicht dann seine Beschreibung unter `/.well-known/oauth-protected-resource/mcp` (RFC 9728), mit dem Server und den Scopes, um die ein Client zuerst bittet, und eine Anfrage ohne gültiges Token bekommt `WWW-Authenticate: Bearer resource_metadata="…", scope="…"`. Die Beschreibung nennt die Fähigkeiten der mit `.preselected()` markierten Bereiche und `mcp:write`; die Challenge nur diese Bereiche, zum Lesen, denn MCP verlangt das Wenigste, das ein Client braucht. Ein Bereich, den eine Person bewusst ankreuzt, etwa einer für die Verwaltung, wird nicht genannt, und ein Client bekommt ihn nur, wenn er darum bittet und sein Inhaber ihn geben darf. Ist kein Bereich mit `.preselected()` markiert, nennt die Beschreibung nur `mcp:write` und die Challenge keinen Scope, und das Token eines Clients erreicht keinen Bereich, bis sein Inhaber einen ankreuzt.
 
-Ums Schreiben bittet ein Client, wenn er es braucht (MCP-Autorisierung, Step-up). Sein an den Endpunkt gebundenes Token ohne `mcp:write` listet auch die schreibenden Werkzeuge eines ganz eingeschalteten Bereichs, wenn sein Inhaber `mcp:write` vergeben darf; ruft er eines auf, bekommt er `403` und `WWW-Authenticate: Bearer error="insufficient_scope", scope="<die Fähigkeiten des Tokens> mcp:write", resource_metadata="…", error_description="…"` (RFC 6750 §3.1), dazu einen JSON-RPC-Fehler mit denselben Worten für die `id` der Anfrage. Das Werkzeug läuft nicht, und nichts wird protokolliert; der Client meldet sich neu an, sein Inhaber stimmt dem Schreiben zu, und er ruft das Werkzeug noch einmal. Claude Code tut das von selbst; Codex beendet den Aufruf mit „Insufficient scope“ und bekommt das Schreiben mit `codex mcp login <name> --scopes …` oder von Anfang an, denn es bittet um die Scopes der Beschreibung. Ein Token von einer Seite behält, was es bekommen hat: Eines, das nur liest, sieht die schreibenden Werkzeuge nicht. Die Tokens des Servers sind an `resource()` gebunden, die Adresse des Endpunkts, und gelten nirgends sonst; die Tokens, die Personen selbst ausstellen, gelten weiter. Ohne `authorized_by` gibt es nichts davon.
+Ums Schreiben bittet ein Client, wenn er es braucht (MCP-Autorisierung, Step-up). Sein an den Endpunkt gebundenes Token ohne `mcp:write` listet auch die schreibenden Werkzeuge eines ganz eingeschalteten Bereichs, wenn sein Inhaber `mcp:write` vergeben darf; ruft er eines auf, bekommt er `403` und `WWW-Authenticate: Bearer error="insufficient_scope", scope="<die Fähigkeiten des Tokens> mcp:write", resource_metadata="…", error_description="…"` (RFC 6750 §3.1), dazu einen JSON-RPC-Fehler für die `id` der Anfrage, der dasselbe in der Sprache des Inhabers sagt (`Notice::NeedsWrite`). Das Werkzeug läuft nicht, und nichts wird protokolliert; der Client meldet sich neu an, sein Inhaber stimmt dem Schreiben zu, und er ruft das Werkzeug noch einmal. Claude Code tut das von selbst; Codex beendet den Aufruf mit „Insufficient scope“ und bekommt das Schreiben mit `codex mcp login <name> --scopes …` oder von Anfang an, denn es bittet um die Scopes der Beschreibung. Ein Token von einer Seite behält, was es bekommen hat: Eines, das nur liest, sieht die schreibenden Werkzeuge nicht. Die Tokens des Servers sind an `resource()` gebunden, die Adresse des Endpunkts unter `APP_URL`, egal welchen Host eine Anfrage nennt, und gelten nirgends sonst; die Tokens, die Personen selbst ausstellen, gelten weiter. Ohne `authorized_by` gibt es nichts davon.
 
 ## Werkzeuge
 
@@ -433,6 +433,16 @@ Zeitstempel sind `string`, wie serde sie schickt; die `arguments` eines protokol
 
 Nach `cargo update` mit `ui` `laravel mcp-access:ui` ausführen, damit die Seiten in `resources/js` zur neuen Version passen; `assert_ui_current` scheitert, bis das geschehen ist. Danach `laravel wayfinder:generate`, für ihre Props.
 
+## Von 0.8 aktualisieren
+
+Hebe diese Abhängigkeit auf `0.9`, im selben Schritt laravel-rust-api-tokens auf `0.6` (siehe dessen CHANGELOG), und führe mit `ui` `laravel mcp-access:ui` aus, dann `laravel wayfinder:generate`:
+
+1. Übersetze `mcp-access.needs_write` in jeder Sprache: Ein Client, der nur lesen darf und ein schreibendes Werkzeug aufruft, liest sie jetzt im JSON-RPC-Fehler in der Sprache seines Inhabers. `WWW-Authenticate` behält das Englische, denn sein `error_description` erlaubt nur ASCII.
+2. Ein eigenes `match` auf `Access`, `AreaState`, `Origin`, `Outcome`, `TokenStatus`, `TokenSort`, `ActionSort`, `Visible`, `Asking` oder `Revoked` braucht einen Zweig für das, was eine spätere Version dazubringt, etwa `_ => …`. `Direction` bleibt, wie es ist.
+3. `SecretFields` und `ListedToken::held_by` sind nicht mehr öffentlich: Gib geheime Felder wie bisher mit `secret_fields(..)` am Provider an. `MenuItem` ist das von laravel-rust-support, mit denselben Feldern.
+4. Die Ressource, an die Tokens gebunden werden, ist `/mcp` unter `APP_URL`, egal welchen Host eine Anfrage nennt. Erreichen Clients den Endpunkt über `trust_hosts` unter einem anderen Namen und hat dein Autorisierungsserver Tokens an diesen Namen gebunden, hören diese Tokens auf zu wirken; ihre Clients melden sich neu an, jetzt für die Ressource unter `APP_URL`.
+5. Ein abgewiesener Host oder Origin antwortet mit der `id` der Anfrage in seinem JSON-RPC-Fehler, wie jeder andere Fehler des Endpunkts, statt mit `null`.
+
 ## Von 0.7 aktualisieren
 
 Hebe diese Abhängigkeit auf `0.8` und führe mit `ui` `laravel mcp-access:ui` aus. An deinem Code ändert sich nichts; Clients sehen drei Antworten anders:
@@ -469,6 +479,10 @@ Hebe die Version auf `0.4`, mit laravel-rust-api-tokens `0.4`. Der Compiler zeig
 5. `menu()` ist async und liefert ein `Result`: `menu().await?`. Solange MCP aus ist, liefert es nur die Einstellungen.
 6. Nimm deine Zeile im Zeitplan für `prune` heraus: Das Paket räumt sein Protokoll selbst auf, nach 365 Tagen, wenn
    `keep_log_for` nichts anderes sagt.
+
+## Von 0.2 aktualisieren
+
+Hebe diese Abhängigkeit zusammen mit laravel-rust-api-tokens auf `0.3` und führe `laravel migrate` für die neue Spalte der API-Tokens aus. Hänge `routes` ohne Präfix unter die API-Routen (`api_prefix("")`), damit die Metadaten des Endpunkts unter `/.well-known/oauth-protected-resource/mcp` liegen, wo ein Client sie sucht. Ohne `authorized_by` antwortet der Endpunkt wie bisher, und vorher ausgestellte Tokens wirken weiter.
 
 ## Von 0.1 aktualisieren
 
