@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::foundation::ApplicationBuilder;
@@ -57,6 +58,10 @@ pub struct User {
     pub is_active: bool,
 }
 
+/// Set once the lookup of the user named "Slow" takes its time, with no query of its own running: a request dropped then
+/// leaves the test's one connection as it found it, which one dropped during a query doesn't.
+pub static SLOW_LOOKUP_WAITS: AtomicBool = AtomicBool::new(false);
+
 impl HasApiTokens for User {
     type Key = i64;
 
@@ -68,6 +73,7 @@ impl HasApiTokens for User {
         let user = User::query().find(id).await?;
         // A lookup that takes its time, for a client that goes away during it.
         if user.as_ref().is_some_and(|user| user.name == "Slow") {
+            SLOW_LOOKUP_WAITS.store(true, Ordering::SeqCst);
             laravel::task::sleep(500.milliseconds()).await;
         }
 

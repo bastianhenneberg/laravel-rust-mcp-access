@@ -2,11 +2,13 @@
 
 mod common;
 
+use std::future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
-use common::{Area, Overseers, User};
+use common::{Area, Overseers, SLOW_LOOKUP_WAITS, User};
 use laravel::task;
 use laravel::testing::prelude::*;
 use laravel_rust_mcp_access::Access;
@@ -192,8 +194,22 @@ async fn a_client_that_goes_away_during_its_lookup_leaves_its_place_free(app: Ap
         .token(&[Area::Notes], Access::ReadWrite)
         .await?;
 
-    let gone = task::timeout(100.milliseconds(), ping(&app, &slow)).await.unwrap_err();
-    assert!(gone.is::<task::TimedOut>());
+    // Dropped once its lookup is taking its time, not at a fixed moment: on a busy machine that moment may fall into a
+    // query, and the test's one connection doesn't survive a query dropped halfway.
+    let mut gone = Box::pin(ping(&app, &slow));
+    future::poll_fn(|context| {
+        assert!(
+            gone.as_mut().poll(context).is_pending(),
+            "the slow lookup ended before it was dropped"
+        );
+        if SLOW_LOOKUP_WAITS.load(Ordering::SeqCst) {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+    drop(gone);
 
     // The dropped request gives its place back in a task of its own, which a busy machine may run a while later. The
     // clock stands still, so the minute that would hand the place out again on its own never passes: only giving it
