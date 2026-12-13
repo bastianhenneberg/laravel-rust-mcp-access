@@ -257,3 +257,32 @@ pub(crate) async fn reachable<H: McpHolder>(holder: &H) -> laravel::Result<Vec<H
 
     Ok(reachable)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Twice {
+        Notes,
+        Contacts,
+        MoreNotes,
+    }
+
+    impl McpArea for Twice {
+        const ALL: &'static [Self] = &[Twice::Notes, Twice::Contacts, Twice::MoreNotes];
+
+        fn ability(self) -> Ability {
+            match self {
+                Twice::Notes | Twice::MoreNotes => Ability::new("notes", "Notes"),
+                Twice::Contacts => Ability::new("contacts", "Contacts"),
+            }
+        }
+    }
+
+    #[test]
+    fn an_area_declared_twice_is_named() {
+        assert_eq!(Areas::of::<Twice>().duplicate(), Some("notes"));
+        assert_eq!(Areas::of::<Twice>().iter().count(), 3);
+    }
+}

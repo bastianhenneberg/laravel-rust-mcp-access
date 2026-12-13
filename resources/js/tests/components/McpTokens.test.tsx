@@ -217,6 +217,19 @@ describe.each(['de', 'en'])('MCP tokens (%s)', (locale) => {
         expect(screen.queryByText(plain)).toBeNull();
     });
 
+    it('says a copy is done only when the browser took it', async () => {
+        const plain = 'cm_7_abcdefghijklmnopqrstuvwxyz0123456789ABCD';
+        const user = renderSection(mcp, { mcp_token: { name: token.name, plain, command: 'claude mcp add' } });
+        const copy = screen.getByRole('button', { name: t('copy') });
+
+        await user.click(copy);
+        expect(copy.textContent).toBe(t('copied'));
+
+        vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'));
+        await user.click(copy);
+        expect(copy.textContent).toBe(t('copy'));
+    });
+
     it('revokes a token only once confirmed', async () => {
         const user = renderSection();
 

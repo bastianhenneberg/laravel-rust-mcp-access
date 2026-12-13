@@ -197,7 +197,7 @@ async fn tokens_are_listed_all_at_once_in_their_order_each_with_its_client(_app:
         shown("revoke"),
         [json!(format!("/revoke/{writing}")), json!(format!("/revoke/{reading}"))]
     );
-    // ...as the one by one listing does,
+    // Each listed as the one by one listing does.
     assert_eq!(
         listed[0],
         serde_json::to_value(ListedToken::new::<Area>(tokens[0].clone(), format!("/revoke/{writing}")).await?)?

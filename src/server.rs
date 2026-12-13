@@ -49,9 +49,11 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
     read: Result<Request, laravel::Error>,
 ) -> laravel::Result<Response> {
     let (request, message) = received(&parts, read)?;
+    // Answered before the session reads the message: only an id the protocol allows is sent back, as the session does.
     let id = message
         .as_ref()
         .and_then(|message| message.get("id"))
+        .filter(|id| RequestId::deserialize(*id).is_ok())
         .cloned()
         .unwrap_or_default();
     if let Some(refusal) = refusal(&request, &id).await? {

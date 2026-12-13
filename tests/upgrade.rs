@@ -344,7 +344,7 @@ async fn tokens_of_0_1_keep_working_as_api_tokens_with_the_same_reach(app: Appli
     let reading_now = ApiToken::find_or_fail(reading.id).await?;
     assert_eq!(access_of(&reading_now), Access::Read);
     assert_eq!(reading_now.expires_at.as_second(), in_a_month.as_second());
-    // ...an API token that had the id stays as it was.
+    // An API token that had the id stays as it was.
     let earlier_now = ApiToken::find_or_fail(earlier.token.id).await?;
     assert_eq!(earlier_now.name, "Deploy");
     assert_eq!(ApiToken::query().count().await?, 4);
@@ -359,13 +359,13 @@ async fn tokens_of_0_1_keep_working_as_api_tokens_with_the_same_reach(app: Appli
     ping(&app, &expired.plain).await.assert_unauthorized();
     ping(&app, &gone.plain).await.assert_unauthorized();
     ping(&app, earlier.plain_text_token.expose()).await.assert_ok();
-    // ...while only a token issued without a checksum may come without one: a new one cut short is turned away.
+    // Only a token issued without a checksum may come without one: a new one cut short is turned away.
     let new = olga.create_token("New").abilities([common::NOTES]).await?;
     let plain = new.plain_text_token.expose();
     ping(&app, plain).await.assert_ok();
     ping(&app, &plain[..plain.len() - 6]).await.assert_unauthorized();
 
-    // ...remembering the client that used them last.
+    // They remember the client that used them last.
     let oversight = app
         .get("/oversight/mcp/tokens")
         .header("accept", "application/json")

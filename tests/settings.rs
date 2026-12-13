@@ -245,7 +245,7 @@ async fn a_switch_nobody_can_read_closes_its_area(app: Application) -> laravel::
     assert_eq!(states().await, [r#""notes": "off""#, r#""admin": "off""#]);
     assert_eq!(stored_areas().await?.as_deref(), Some(r#"["notes"]"#));
 
-    // ...as do states switched off as a flag.
+    // So do states switched off as a flag.
     store_areas("false").await?;
     assert_eq!(states().await, [r#""notes": "off""#, r#""admin": "off""#]);
     assert_eq!(stored_areas().await?.as_deref(), Some("false"));
@@ -261,7 +261,7 @@ async fn a_switch_nobody_can_read_closes_its_area(app: Application) -> laravel::
     assert_eq!(states().await, [r#""notes": "off""#, r#""admin": "off""#]);
     assert_eq!(stored_areas().await?.as_deref(), Some(r#""unreadable""#));
 
-    // ...until whoever looks after MCP saves them again.
+    // They stay closed until whoever looks after MCP saves them again.
     app.put("/admin/mcp/settings")
         .header("accept", "application/json")
         .acting_as(&ada)
@@ -328,7 +328,7 @@ async fn switches_an_earlier_version_stored_close_once_they_cant_be_read(app: Ap
     store_areas(r#"{"notes":"on","admin":"on"}"#).await?;
     assert!(listed_tools(&app, &token).await.contains(&"notes_add".to_owned()));
 
-    // ...so states that can't be read later close every area, on the page and for tokens.
+    // So states that can't be read later close every area, on the page and for tokens.
     store_areas("kaputt").await?;
     let page = settings().await.assert_ok().json();
     assert_eq!(page["areas"][0]["state"], "off");
@@ -336,7 +336,7 @@ async fn switches_an_earlier_version_stored_close_once_they_cant_be_read(app: Ap
     assert_eq!(listed_tools(&app, &token).await, Vec::<String>::new());
     assert_eq!(stored_areas().await?.as_deref(), Some(r#""unreadable""#));
 
-    // ...as do states that are gone.
+    // So do states that are gone.
     laravel::db::table("features")
         .filter(laravel::db::col("name").eq("mcp-access_areas"))
         .delete()

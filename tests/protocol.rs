@@ -167,7 +167,7 @@ async fn once_guessing_is_stopped_even_a_working_token_waits(app: Application) -
         rpc(&app, &guess, "ping", json!({})).await.assert_unauthorized();
     }
 
-    // ...with how long to wait in the client's terms, too, before anyone is known to speak another language.
+    // It is told how long to wait in the client's terms, too, before anyone is known to speak another language.
     rpc(&app, &token, "ping", json!({}))
         .await
         .assert_status(429)
@@ -194,7 +194,7 @@ async fn once_guessing_is_stopped_even_a_working_token_waits(app: Application) -
     rpc(&app, &guess, "ping", json!({})).await.assert_unauthorized();
     rpc(&app, &guess, "ping", json!({})).await.assert_status(429);
 
-    // ...in the store `laravel::cache` uses, not a second one of its own.
+    // The attempts count in the store `laravel::cache` uses, not a second one of its own.
     laravel::cache::flush().await?;
     rpc(&app, &guess, "ping", json!({})).await.assert_unauthorized();
 
@@ -1030,7 +1030,7 @@ async fn the_client_is_noted_as_it_introduces_itself(app: Application) -> larave
     sent("curl/8.5.0", json!({})).await.assert_ok();
     assert_eq!(client().await?.as_deref(), Some("curl/8.5.0"));
 
-    // ...which the name it gives in `initialize` replaces at once, though it was used within the minute.
+    // The name it gives in `initialize` replaces the guess at once, though the guess was used within the minute.
     legacy(
         &app,
         &token,
@@ -1047,7 +1047,7 @@ async fn the_client_is_noted_as_it_introduces_itself(app: Application) -> larave
     sent("node", json!({})).await.assert_ok();
     assert_eq!(client().await?.as_deref(), Some("claude-code 2.1.0"));
 
-    // ...as does the name in every request's `_meta` since 2026-07-28, noted with the use a minute later, kept without
+    // So does the name in every request's `_meta` since 2026-07-28, noted with the use a minute later, kept without
     // control characters and short.
     app.travel(61.seconds());
     let long = format!("cursor\u{7}{}", "x".repeat(300));
@@ -1223,7 +1223,7 @@ async fn a_reading_tool_over_1_mib_asks_for_less_and_a_writing_one_answers_in_fu
     assert_eq!(listed.pointer("/result/structuredContent"), None);
     assert!(listed.to_string().len() < 1024, "{listed}");
 
-    // ...while a writing tool has done its work, and answers in full whatever its size.
+    // A writing tool has done its work by then, and answers in full whatever its size.
     let added = call(&app, &token, "notes_add", json!({ "body": "huge" })).await;
     assert_eq!(added.pointer("/result/isError"), Some(&json!(false)));
     let body = added
@@ -1427,6 +1427,23 @@ async fn only_the_applications_own_a_trusted_or_a_loopback_host_reaches_the_endp
         .await
         .assert_forbidden()
         .assert_exact_json(turned_away("host", &Value::Null));
+    // Only an id the protocol allows comes back, text or a whole number, as from the session itself.
+    for (sent, answered) in [
+        (json!("call-7"), json!("call-7")),
+        (json!({ "a": 1 }), Value::Null),
+        (json!([1]), Value::Null),
+        (json!(true), Value::Null),
+        (json!(1.5), Value::Null),
+    ] {
+        app.post("/mcp")
+            .header("host", "elsewhere.example")
+            .header("authorization", format!("Bearer {token}"))
+            .header("mcp-protocol-version", "2025-11-25")
+            .json(json!({ "jsonrpc": "2.0", "id": sent, "method": "ping" }))
+            .await
+            .assert_forbidden()
+            .assert_exact_json(turned_away("host", &answered));
+    }
     ping_at(&app, "elsewhere.example", &token)
         .header("origin", "https://elsewhere.example")
         .await
@@ -1471,6 +1488,12 @@ async fn a_tool_declared_twice_shows_a_client_no_more_than_a_server_error() -> l
     })
     .with_env("APP_DEBUG", "false")
     .create();
+    // The boot's error is what the framework logs, and the request below gets the answer of the same boot.
+    let failed = app.boot().await.unwrap_err();
+    assert!(
+        format!("{failed:#}").contains("The MCP tool `notes_list` is declared twice."),
+        "{failed:#}"
+    );
     let request = Request::post("/mcp")
         .header(ACCEPT, "application/json")
         .body(Body::empty())?;
