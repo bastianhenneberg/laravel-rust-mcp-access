@@ -66,10 +66,7 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
     } = match authenticate_for::<U>(&request, &resource::resource()).await {
         Ok(Ok(authenticated)) => authenticated,
         Ok(Err(rejection)) => return Err(challenge::<U::Area>(rejection, &server)),
-        Err(error) => match error.downcast_ref::<TooManyAttempts>() {
-            Some(limited) => return Ok(throttled(limited, &id, Notice::english)),
-            None => return Err(error),
-        },
+        Err(error) => return over_a_limit(&error, &id).ok_or(error),
     };
     if !user.may_use_mcp().await? {
         return Err(challenge::<U::Area>(Rejection::Invalid, &server));
@@ -628,6 +625,28 @@ fn throttled(limited: &TooManyAttempts, id: &Value, translate: impl Fn(Notice) -
         .with_header("x-ratelimit-reset", reset)
 }
 
+/// The answer to the API tokens' `429` as the JSON-RPC error for `id`, or none for any other error of theirs.
+fn over_a_limit(error: &laravel::Error, id: &Value) -> Option<Response> {
+    match error.downcast_ref::<TooManyAttempts>() {
+        Some(limited) => Some(throttled(limited, id, Notice::english)),
+        None if error.status() == StatusCode::TOO_MANY_REQUESTS => Some(crowded(id)),
+        None => None,
+    }
+}
+
+/// A `429` the API tokens answer when so many lookups from one address arrive at once that their limit keeps changing
+/// under this one, as the JSON-RPC error for `id`: such a request waits a second, as one over the limit does.
+fn crowded(id: &Value) -> Response {
+    const SECONDS: u64 = 1;
+    let data = ErrorData::new(
+        ErrorCode(REFUSED),
+        waiting(Some(SECONDS), Notice::english),
+        Some(serde_json::json!({ "retryAfter": SECONDS })),
+    );
+
+    error(StatusCode::TOO_MANY_REQUESTS, id, &data).with_header(RETRY_AFTER, SECONDS)
+}
+
 /// The code of a JSON-RPC error by which the server turns a request away, among those JSON-RPC leaves to the server, as
 /// the MCP SDKs answer a refused host.
 const REFUSED: i32 = -32000;
@@ -694,7 +713,11 @@ fn to_value(value: &impl serde::Serialize) -> Value {
 mod tests {
     use laravel::axum::http::{HeaderMap, HeaderValue};
 
-    use super::{same_origin, sole_header, waiting};
+    use laravel::axum::body::to_bytes;
+    use laravel::axum::http::StatusCode;
+    use serde_json::json;
+
+    use super::{over_a_limit, same_origin, sole_header, waiting};
     use crate::Notice;
 
     const OWN: &str = "https://app.example";
@@ -750,5 +773,33 @@ mod tests {
         ] {
             assert!(sole_header(&refused, "mcp-method").is_err(), "{refused:?}");
         }
+    }
+
+    #[laravel::test]
+    async fn a_crowded_429_answers_the_requests_id_and_how_long_to_wait() -> laravel::Result<()> {
+        assert!(over_a_limit(&laravel::abort(500), &json!("call-7")).is_none());
+        assert!(over_a_limit(&laravel::abort(401), &json!("call-7")).is_none());
+        let crowded = laravel::abort(429).with_header("retry-after", "1");
+        let Some(response) = over_a_limit(&crowded, &json!("call-7")) else {
+            panic!("a 429 of the API tokens is answered as JSON-RPC");
+        };
+
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(response.headers()["retry-after"], "1");
+        let body = to_bytes(response.into_http().into_body(), usize::MAX).await?;
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body)?,
+            json!({
+                "jsonrpc": "2.0",
+                "id": "call-7",
+                "error": {
+                    "code": -32000,
+                    "message": "Too many attempts. Try again in 1 second.",
+                    "data": { "retryAfter": 1 },
+                },
+            })
+        );
+
+        Ok(())
     }
 }
