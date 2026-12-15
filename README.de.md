@@ -6,13 +6,23 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und em
 
 **Frühe Version.** Dieses Paket ist jung, seine API kann sich bis 1.0 noch ändern. Die Versionen folgen semver: Eine Änderung, die bestehenden Code bricht, kommt mit einer neuen Minor-Version (0.x) und einem Eintrag in CHANGELOG.md. Es ist bereits in einer echten Anwendung im Einsatz. Sicherheitslücken bitte vertraulich melden, wie in [SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-mcp-access/blob/main/SECURITY.md) beschrieben.
 
-```rust,ignore
+```rust,no_run
 use laravel_rust_api_tokens::{Abilities, ApiTokensServiceProvider};
 use laravel_rust_mcp_access::McpAccessServiceProvider;
 
+# fn example() { laravel::Application::configure().with_providers(|providers| {
 providers.add(ApiTokensServiceProvider::new::<User>().abilities(Abilities::new(laravel_rust_mcp_access::abilities::<Area>())));
 providers.add(McpAccessServiceProvider::<User>::new(tools()));
+# }).with_routing(|routing, _| {
 routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
+# }); }
+# #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Notes, Admin }
+# impl laravel_rust_mcp_access::McpArea for Area { const ALL: &'static [Self] = &[Area::Notes, Area::Admin]; fn ability(self) -> laravel_rust_api_tokens::Ability { laravel_rust_api_tokens::Ability::new("notes", "Notes") } }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_admin: bool, is_guest: bool, is_super_admin: bool, admin_since: Option<laravel::time::Timestamp> }
+# impl laravel_rust_api_tokens::HasApiTokens for User { type Key = i64; async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> { Ok(None) } fn token_holder_id(&self) -> i64 { self.id } async fn may_use_tokens(&self) -> laravel::Result<bool> { Ok(true) } async fn may_grant(&self, _: &laravel_rust_api_tokens::Ability) -> laravel::Result<bool> { Ok(true) } }
+# impl laravel_rust_mcp_access::McpHolder for User { type Area = Area; fn holder_name(&self) -> String { self.name.clone() } async fn may_use_mcp(&self) -> laravel::Result<bool> { Ok(true) } async fn may_reach(&self, _: Area, _: laravel_rust_mcp_access::Reach<'_>) -> laravel::Result<bool> { Ok(true) } }
+# fn tools() -> Vec<std::sync::Arc<dyn laravel_rust_mcp_access::Tool<User>>> { Vec::new() }
+# fn main() {}
 ```
 
 - **Ein Token ist sein Inhaber.** Es erreicht nur die Bereiche, die sein Inhaber gewählt hat und noch erreichen und vergeben darf, und dort nur, was der Inhaber selbst darf. Das entscheidet deine Anwendung mit ihren eigenen Rechten.
@@ -55,7 +65,8 @@ npx shadcn@latest add badge button checkbox dialog field input label radio-group
 
 Deklariere die Bereiche, auf die ein Token beschränkt werden kann, als Enum, in der Reihenfolge deiner Seiten. Jeder Bereich ist eine Fähigkeit der API-Tokens, ein vertippter Name hält also den Build an:
 
-```rust,ignore
+```rust,no_run
+# use laravel::Application;
 use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider};
 use laravel_rust_mcp_access::{McpAccessServiceProvider, McpArea};
 
@@ -80,6 +91,7 @@ impl McpArea for Area {
     }
 }
 
+# fn example() {
 Application::configure()
     .with_providers(|providers| {
         providers.add(
@@ -89,6 +101,12 @@ Application::configure()
         );
         providers.add(McpAccessServiceProvider::<User>::new(tools()));
     })
+# ; }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_admin: bool, is_guest: bool, is_super_admin: bool, admin_since: Option<laravel::time::Timestamp> }
+# impl laravel_rust_api_tokens::HasApiTokens for User { type Key = i64; async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> { Ok(None) } fn token_holder_id(&self) -> i64 { self.id } async fn may_use_tokens(&self) -> laravel::Result<bool> { Ok(true) } async fn may_grant(&self, _: &laravel_rust_api_tokens::Ability) -> laravel::Result<bool> { Ok(true) } }
+# impl laravel_rust_mcp_access::McpHolder for User { type Area = Area; fn holder_name(&self) -> String { self.name.clone() } async fn may_use_mcp(&self) -> laravel::Result<bool> { Ok(true) } async fn may_reach(&self, _: Area, _: laravel_rust_mcp_access::Reach<'_>) -> laravel::Result<bool> { Ok(true) } }
+# fn tools() -> Vec<std::sync::Arc<dyn laravel_rust_mcp_access::Tool<User>>> { Vec::new() }
+# fn main() {}
 ```
 
 `abilities::<Area>()` gibt den API-Tokens jeden Bereich und `WRITE` (`mcp:write`), das ein Token ändern lässt; die eigenen Fähigkeiten deiner Anwendung kommen daneben. Die Beschriftungen dürfen Schlüssel deiner Übersetzungen sein. `secret_fields(["iban"])` hält weitere Felder aus dem Protokoll. Wie viele Tokens ein Inhaber haben darf, wie lange sie gelten und wie oft eine Adresse raten darf, sind Einstellungen der API-Tokens. Mit zwei Bereichen oder zwei Werkzeugen gleichen Namens startet die Anwendung nicht.
@@ -105,11 +123,12 @@ Das legt `mcp_actions` und `mcp_token_clients` an, das den Client festhält, der
 
 Implementiere `HasApiTokens` für den, der Tokens hält, meist dein Benutzermodell, wie die README der API-Tokens zeigt, und `McpHolder` darauf:
 
-```rust,ignore
+```rust,no_run
 use laravel_rust_api_tokens::{Ability, HasApiTokens};
 use laravel_rust_mcp_access::{McpHolder, Reach, WRITE};
 
 impl HasApiTokens for User {
+#     type Key = i64; async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> { Ok(None) } fn token_holder_id(&self) -> i64 { self.id } async fn may_use_tokens(&self) -> laravel::Result<bool> { Ok(true) }
     // find_token_holder, token_holder_id, may_use_tokens... wie für jedes API-Token, und ob der Benutzer einem Token eine
     // Fähigkeit geben darf: das Ändern, wenn er kein Gast ist, einen Bereich, wenn er ihn erreicht.
     async fn may_grant(&self, ability: &Ability) -> laravel::Result<bool> {
@@ -141,13 +160,23 @@ impl McpHolder for User {
         }))
     }
 }
+# #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Notes, Admin }
+# impl laravel_rust_mcp_access::McpArea for Area { const ALL: &'static [Self] = &[Area::Notes, Area::Admin]; fn ability(self) -> laravel_rust_api_tokens::Ability { laravel_rust_api_tokens::Ability::new("notes", "Notes") } }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_admin: bool, is_guest: bool, is_super_admin: bool, admin_since: Option<laravel::time::Timestamp> }
+# fn main() {}
 ```
 
 Ein Token erreicht einen Bereich, solange es dessen Fähigkeit hat und sein Inhaber den Bereich noch erreichen und die Fähigkeit noch vergeben darf, beides gefragt bei jeder Anfrage: Nimmst du ein Recht weg, nimmst du es auch den Tokens des Benutzers, sofort. `may_reach` hat keine Vorgabe: `may_grant` vergibt alles, solange du nichts anderes sagst, und eine Anwendung, die es vergäße, öffnete jeden Bereich für jeden. Ebenso `mcp:write`: Ein Inhaber, dessen `may_grant` es ablehnt, stellt nur lesende Tokens aus, und seine Tokens hören auf zu schreiben. `laravel_rust_mcp_access::may_grant` beantwortet die Bereiche mit `may_reach`, so bietet alles, was Fähigkeiten aus `grantable` anbietet, etwa die Zustimmungsseite eines Autorisierungsservers, nur die Bereiche an, die der Inhaber erreicht.
 
 `Reach` sagt `may_reach`, wie gefragt wird: `Reach::Granting`, um den Bereich zu vergeben, im Token-Formular, auf einer Zustimmungsseite und auf den Seiten, die die Bereiche aufzählen, und `Reach::Through(token)` für eine Anfrage, die mit diesem Token kam. Eine Anwendung, die manche Tokens auf weniger hält als ihren Inhaber, antwortet nach dem Token, etwa so, dass ein Token aus der Zeit, bevor sein Inhaber Administrator wurde, der Verwaltung fernbleibt:
 
-```rust,ignore
+```rust,no_run
+# use laravel_rust_mcp_access::Reach;
+# #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Notes, Admin }
+# impl laravel_rust_mcp_access::McpArea for Area { const ALL: &'static [Self] = &[Area::Notes, Area::Admin]; fn ability(self) -> laravel_rust_api_tokens::Ability { laravel_rust_api_tokens::Ability::new("notes", "Notes") } }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_admin: bool, is_guest: bool, is_super_admin: bool, admin_since: Option<laravel::time::Timestamp> }
+# impl laravel_rust_api_tokens::HasApiTokens for User { type Key = i64; async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> { Ok(None) } fn token_holder_id(&self) -> i64 { self.id } async fn may_use_tokens(&self) -> laravel::Result<bool> { Ok(true) } async fn may_grant(&self, _: &laravel_rust_api_tokens::Ability) -> laravel::Result<bool> { Ok(true) } }
+# impl laravel_rust_mcp_access::McpHolder for User { type Area = Area; fn holder_name(&self) -> String { self.name.clone() } async fn may_use_mcp(&self) -> laravel::Result<bool> { Ok(true) }
 fn may_reach(&self, area: Area, reach: Reach<'_>) -> impl Future<Output = laravel::Result<bool>> + Send {
     let since_admin = match reach {
         Reach::Granting => true,
@@ -158,6 +187,8 @@ fn may_reach(&self, area: Area, reach: Reach<'_>) -> impl Future<Output = larave
         Area::Admin => self.is_admin && since_admin,
     }))
 }
+# }
+# fn main() {}
 ```
 
 Jedes API-Token der Anwendung zählt, wofür es auch ausgestellt wurde: Eines mit der Fähigkeit eines Bereichs oder mit `*` erreicht den Bereich, soweit sein Inhaber darf, und eines ohne erreicht nichts. Eine Fähigkeit erkennt man allein an ihrem Namen; vergibt die Anwendung später eine eigene Fähigkeit unter dem Namen eines gestrichenen Bereichs, lebt sie in den Tokens wieder auf, die ihn noch tragen.
@@ -172,7 +203,8 @@ Benutzer müssen nicht die einzigen Inhaber sein. Eine andere Art, etwa ein Dien
 
 Deine Werkzeuge, wer sich um MCP kümmern darf, und wessen Tokens er sieht. Hänge den Endpunkt zu den API-Routen, die keine Sitzung halten und kein CSRF-Token prüfen, und die Token-Seiten und die Einstellungen unter die Präfixe deiner Wahl. Sie bringen ihre Prüfung mit: `Authenticate`, und `404` für alle, die deine `McpAdministration` abweist:
 
-```rust,ignore
+```rust,no_run
+# fn example() { laravel::Application::configure()
 .with_routing(|routing, _| {
     routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
     routing.web(|route| {
@@ -180,12 +212,30 @@ Deine Werkzeuge, wer sich um MCP kümmern darf, und wessen Tokens er sieht. Hän
         route.prefix("/super-admin").group(laravel_rust_mcp_access::settings_routes);
     });
 })
+# ; }
+# #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Notes, Admin }
+# impl laravel_rust_mcp_access::McpArea for Area { const ALL: &'static [Self] = &[Area::Notes, Area::Admin]; fn ability(self) -> laravel_rust_api_tokens::Ability { laravel_rust_api_tokens::Ability::new("notes", "Notes") } }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_admin: bool, is_guest: bool, is_super_admin: bool, admin_since: Option<laravel::time::Timestamp> }
+# impl laravel_rust_api_tokens::HasApiTokens for User { type Key = i64; async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> { Ok(None) } fn token_holder_id(&self) -> i64 { self.id } async fn may_use_tokens(&self) -> laravel::Result<bool> { Ok(true) } async fn may_grant(&self, _: &laravel_rust_api_tokens::Ability) -> laravel::Result<bool> { Ok(true) } }
+# impl laravel_rust_mcp_access::McpHolder for User { type Area = Area; fn holder_name(&self) -> String { self.name.clone() } async fn may_use_mcp(&self) -> laravel::Result<bool> { Ok(true) } async fn may_reach(&self, _: Area, _: laravel_rust_mcp_access::Reach<'_>) -> laravel::Result<bool> { Ok(true) } }
+# fn tools() -> Vec<std::sync::Arc<dyn laravel_rust_mcp_access::Tool<User>>> { Vec::new() }
+# fn main() {}
 ```
 
 Wer die Token-Seiten (`may_oversee`) und die Einstellungen (`may_switch`) öffnen darf, wessen Tokens und Protokolleinträge jemand dort sieht und wessen Tokens er widerrufen darf, beantwortet deine Anwendung über `McpAdministration` (siehe [Tokens verwalten](#tokens-verwalten)). Eine Anwendung, deren einzige Inhaber ihre Benutzer sind und in der jeder nur seine eigenen Tokens verwaltet, gibt `OwnTokens` an:
 
-```rust,ignore
+```rust,no_run
+# use laravel_rust_mcp_access::{McpAccessServiceProvider, OwnTokens};
+# fn example() { let _ =
 McpAccessServiceProvider::<User>::new(tools()).administered_by(OwnTokens::<User>::new())
+# ; }
+# #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Notes, Admin }
+# impl laravel_rust_mcp_access::McpArea for Area { const ALL: &'static [Self] = &[Area::Notes, Area::Admin]; fn ability(self) -> laravel_rust_api_tokens::Ability { laravel_rust_api_tokens::Ability::new("notes", "Notes") } }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_admin: bool, is_guest: bool, is_super_admin: bool, admin_since: Option<laravel::time::Timestamp> }
+# impl laravel_rust_api_tokens::HasApiTokens for User { type Key = i64; async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> { Ok(None) } fn token_holder_id(&self) -> i64 { self.id } async fn may_use_tokens(&self) -> laravel::Result<bool> { Ok(true) } async fn may_grant(&self, _: &laravel_rust_api_tokens::Ability) -> laravel::Result<bool> { Ok(true) } }
+# impl laravel_rust_mcp_access::McpHolder for User { type Area = Area; fn holder_name(&self) -> String { self.name.clone() } async fn may_use_mcp(&self) -> laravel::Result<bool> { Ok(true) } async fn may_reach(&self, _: Area, _: laravel_rust_mcp_access::Reach<'_>) -> laravel::Result<bool> { Ok(true) } }
+# fn tools() -> Vec<std::sync::Arc<dyn laravel_rust_mcp_access::Tool<User>>> { Vec::new() }
+# fn main() {}
 ```
 
 Ohne eines von beiden antworten die Token-Seiten und die Einstellungen allen mit `404`.
@@ -194,8 +244,11 @@ Ohne eines von beiden antworten die Token-Seiten und die Einstellungen allen mit
 
 Der Endpunkt antwortet, solange das Feature-Flag `mcp-access` an ist, und das ist es von Anfang an. Schaltest du es aus, ist MCP weg: Endpunkt und Token-Seiten antworten mit `404`, als gäbe es den Pfad nicht, `menu()` liefert nur die Einstellungen, die zum Wiedereinschalten bleiben, und das Protokoll zeichnet nichts auf. Was gespeichert ist, bleibt: Tokens, Protokoll und Bereiche sind alle wieder da, sobald es wieder an ist:
 
-```rust,ignore
+```rust,no_run
+# async fn example() -> laravel::Result<()> {
 laravel::feature::deactivate(laravel_rust_mcp_access::endpoint).await?;
+# Ok(()) }
+# fn main() {}
 ```
 
 `laravel mcp-access:disable` und `laravel mcp-access:enable` tun dasselbe, ebenso die Einstellungsseite, die einzige Seite des Pakets, die bei ausgeschaltetem MCP bleibt, damit sie es wieder einschalten kann. Ein Token widerrufst du bei ausgeschaltetem MCP auf der Seite der API-Tokens.
@@ -212,11 +265,12 @@ Der Befehl ersetzt und entfernt nur Dateien, die mit seiner Zeile `// Generated 
 
 Damit kein Update unbemerkt bleibt, schreib einen Test:
 
-```rust,ignore
+```rust,no_run
 #[test]
 fn the_pages_of_the_packages_are_current() {
     laravel_rust_mcp_access::assert_ui_current("resources/js");
 }
+# fn main() {}
 ```
 
 Solange die Kopie nicht zur Crate passt, scheitert er mit einer Meldung, die die Dateien nennt und mit ``Run `laravel mcp-access:ui`.`` endet.
@@ -256,9 +310,20 @@ Neben den Seiten für Tokens, Protokoll und Einstellungen hat `vendor/mcp-access
 
 Ein Agent kann sich im Browser anmelden statt mit einem kopierten Token, wie es die MCP-Autorisierung verlangt, über einen Autorisierungsserver wie [laravel-rust-oauth](https://github.com/bastianhenneberg/laravel-rust-oauth). Nenne ihn und hänge `routes` ohne Präfix unter die API-Routen:
 
-```rust,ignore
+```rust,no_run
+# use laravel_rust_mcp_access::McpAccessServiceProvider;
+# fn example() { laravel::Application::configure().with_providers(|providers| {
 providers.add(McpAccessServiceProvider::<User>::new(tools()).authorized_by("https://example.com"));
+# }).with_routing(|routing, _| {
 routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
+# }); }
+# #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Notes, Admin }
+# impl laravel_rust_mcp_access::McpArea for Area { const ALL: &'static [Self] = &[Area::Notes, Area::Admin]; fn ability(self) -> laravel_rust_api_tokens::Ability { laravel_rust_api_tokens::Ability::new("notes", "Notes") } }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_admin: bool, is_guest: bool, is_super_admin: bool, admin_since: Option<laravel::time::Timestamp> }
+# impl laravel_rust_api_tokens::HasApiTokens for User { type Key = i64; async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> { Ok(None) } fn token_holder_id(&self) -> i64 { self.id } async fn may_use_tokens(&self) -> laravel::Result<bool> { Ok(true) } async fn may_grant(&self, _: &laravel_rust_api_tokens::Ability) -> laravel::Result<bool> { Ok(true) } }
+# impl laravel_rust_mcp_access::McpHolder for User { type Area = Area; fn holder_name(&self) -> String { self.name.clone() } async fn may_use_mcp(&self) -> laravel::Result<bool> { Ok(true) } async fn may_reach(&self, _: Area, _: laravel_rust_mcp_access::Reach<'_>) -> laravel::Result<bool> { Ok(true) } }
+# fn tools() -> Vec<std::sync::Arc<dyn laravel_rust_mcp_access::Tool<User>>> { Vec::new() }
+# fn main() {}
 ```
 
 Der Endpunkt veröffentlicht dann seine Beschreibung unter `/.well-known/oauth-protected-resource/mcp` (RFC 9728), mit dem Server und den Scopes, um die ein Client zuerst bittet, und eine Anfrage ohne gültiges Token bekommt `WWW-Authenticate: Bearer resource_metadata="…", scope="…"`. Die Beschreibung nennt die Fähigkeiten der mit `.preselected()` markierten Bereiche und `mcp:write`; die Challenge nur diese Bereiche, zum Lesen, denn MCP verlangt das Wenigste, das ein Client braucht. Ein Bereich, den eine Person bewusst ankreuzt, etwa einer für die Verwaltung, wird nicht genannt, und ein Client bekommt ihn nur, wenn er darum bittet und sein Inhaber ihn geben darf. Ist kein Bereich mit `.preselected()` markiert, nennt die Beschreibung nur `mcp:write` und die Challenge keinen Scope, und das Token eines Clients erreicht keinen Bereich, bis sein Inhaber einen ankreuzt.
@@ -269,7 +334,8 @@ Ums Schreiben bittet ein Client, wenn er es braucht (MCP-Autorisierung, Step-up)
 
 Ein Werkzeug implementiert `Tool<User>`: seinen Namen (`bereich_aktion`), seinen Bereich, seinen `Effect`, eine Beschreibung in der Sprache des Benutzers, das JSON Schema seiner Argumente und `call`. Leite das Schema aus dem Typ der Argumente ab, dann kann es keine anderen Felder nennen, als das Werkzeug liest:
 
-```rust,ignore
+```rust,no_run
+# use serde_json::Value;
 #[laravel::input]
 #[derive(schemars::JsonSchema)]
 struct NewNote {
@@ -277,9 +343,13 @@ struct NewNote {
     body: String,
 }
 
+# struct AddNote;
+# impl AddNote {
 fn input_schema(&self) -> serde_json::Map<String, Value> {
     laravel_rust_mcp_access::schema::<NewNote>()
 }
+# }
+# fn main() {}
 ```
 
 Prüfe dieselbe Policy wie der Handler der Seite, bevor du die Argumente liest, und lies sie dann mit `arguments::<T>()`, das die Regeln von `T` anwendet wie ein Formular (Regeln, die eine Anfrage brauchen, etwa `current_password`, laufen nicht): Ein fehlendes Feld bekommt die Meldung seiner Regel, etwa „The enabled field is required.“, und ein Wert, den seine Regeln durchlassen, sein Typ aber nicht nehmen kann, bekommt `ARGUMENTS_UNREADABLE` unter diesem Feld. Fehler werden zur Antwort an den Client: `404` als „nicht gefunden“, `403` als fehlendes Recht, mit dem Grund der Abweisung, wenn sie einen nennt, etwa `abort_with(403, "Only the author may change this.")` oder `Access::deny(…)`, so wie das Framework ihn einem Client zeigt (ohne den unterwegs angehängten Kontext), und sonst mit den Worten des Pakets, `429` aus `laravel::rate_limit` als die Wartezeit, im Text und als `structuredContent.retryAfter`, `InvalidInput` als Meldungen je Feld, alles andere als interner Fehler, der gemeldet und nicht gezeigt wird.
@@ -302,7 +372,14 @@ Eine Änderung, die ein Mensch im Browser an einem Inhaber vornimmt, der nur üb
 
 Die Token-Seiten fragen deine Anwendung über die `McpAdministration`, die du `administered_by` gibst, bevor sie einen Filter lesen oder ein Token anfassen:
 
-```rust,ignore
+```rust,no_run
+# use std::collections::HashMap;
+# use laravel::prelude::*;
+# use laravel_rust_api_tokens::USER;
+# use laravel_rust_mcp_access::{Asking, Described, Holder, HolderIds, McpAdministration, Visible};
+# struct Administration;
+# const MANAGE_MCP: &str = "manage-mcp";
+# impl User { async fn has_permission(&self, _: &&str) -> laravel::Result<bool> { Ok(true) } }
 impl McpAdministration for Administration {
     type Admin = User;
 
@@ -329,8 +406,16 @@ impl McpAdministration for Administration {
     ) -> laravel::Result<HashMap<Holder, Described>> {
         // Die Inhaber, die es noch gibt und die `admin` sehen darf: ihr Name, wo man sie sieht, und ob
         // `admin` ihre Tokens widerrufen darf...
+#         Ok(HashMap::new())
     }
 }
+# #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Notes, Admin }
+# impl laravel_rust_mcp_access::McpArea for Area { const ALL: &'static [Self] = &[Area::Notes, Area::Admin]; fn ability(self) -> laravel_rust_api_tokens::Ability { laravel_rust_api_tokens::Ability::new("notes", "Notes") } }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_admin: bool, is_guest: bool, is_super_admin: bool, admin_since: Option<laravel::time::Timestamp> }
+# impl laravel_rust_api_tokens::HasApiTokens for User { type Key = i64; async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> { Ok(None) } fn token_holder_id(&self) -> i64 { self.id } async fn may_use_tokens(&self) -> laravel::Result<bool> { Ok(true) } async fn may_grant(&self, _: &laravel_rust_api_tokens::Ability) -> laravel::Result<bool> { Ok(true) } }
+# impl laravel_rust_mcp_access::McpHolder for User { type Area = Area; fn holder_name(&self) -> String { self.name.clone() } async fn may_use_mcp(&self) -> laravel::Result<bool> { Ok(true) } async fn may_reach(&self, _: Area, _: laravel_rust_mcp_access::Reach<'_>) -> laravel::Result<bool> { Ok(true) } }
+# fn tools() -> Vec<std::sync::Arc<dyn laravel_rust_mcp_access::Tool<User>>> { Vec::new() }
+# fn main() {}
 ```
 
 - `visible` sagt, von wessen Tokens und Einträgen jemand erfahren darf: `Everyone`, alle `Except` die Inhaber, die eine Abfrage auswählt, oder `Only` einige. Listen, ihre Zahlen und ihre Filter lassen alle anderen weg.
@@ -386,7 +471,7 @@ Tokens stellen die Befehle der API-Tokens aus, listen und widerrufen sie, etwa `
 
 Lass das Feature `ui` aus: Endpunkt und Werkzeuge brauchen es nicht, die Routen der Einstellungen und der Token-Verwaltung antworten mit JSON (siehe [Die Routen](#die-routen)), und die Rust-Funktionen des Kerns tragen eigene Seiten. Die Tokens eines Benutzers in einer einfachen HTML-View `resources/views/tokens/index.html`, und ein neues, einmal gezeigt:
 
-```rust,ignore
+```rust,no_run
 use laravel::auth::Auth;
 use laravel::prelude::*;
 use laravel::view::{View, data, view};
@@ -408,6 +493,13 @@ pub async fn store(auth: Auth<User>) -> laravel::Result<View> {
 
     Ok(view("tokens.created", data! { plain => issued.plain_text_token.expose() }))
 }
+# #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Notes, Admin }
+# impl laravel_rust_mcp_access::McpArea for Area { const ALL: &'static [Self] = &[Area::Notes, Area::Admin]; fn ability(self) -> laravel_rust_api_tokens::Ability { laravel_rust_api_tokens::Ability::new("notes", "Notes") } }
+# #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_admin: bool, is_guest: bool, is_super_admin: bool, admin_since: Option<laravel::time::Timestamp> }
+# impl laravel_rust_api_tokens::HasApiTokens for User { type Key = i64; async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> { Ok(None) } fn token_holder_id(&self) -> i64 { self.id } async fn may_use_tokens(&self) -> laravel::Result<bool> { Ok(true) } async fn may_grant(&self, _: &laravel_rust_api_tokens::Ability) -> laravel::Result<bool> { Ok(true) } }
+# impl laravel_rust_mcp_access::McpHolder for User { type Area = Area; fn holder_name(&self) -> String { self.name.clone() } async fn may_use_mcp(&self) -> laravel::Result<bool> { Ok(true) } async fn may_reach(&self, _: Area, _: laravel_rust_mcp_access::Reach<'_>) -> laravel::Result<bool> { Ok(true) } }
+# fn tools() -> Vec<std::sync::Arc<dyn laravel_rust_mcp_access::Tool<User>>> { Vec::new() }
+# fn main() {}
 ```
 
 Für die Tokens aller und das Protokoll nehmen `oversight::tokens::list` und `oversight::actions::list` das `Visible`, das dein `McpAdministration` antwortet, und einen Filter, wie die Seiten.
@@ -416,7 +508,7 @@ Für die Tokens aller und das Protokoll nehmen `oversight::tokens::list` und `ov
 
 Mit dem Feature `typescript` implementieren die Typen, die eine Seite zeigt, das `TS` von [ts-rs](https://crates.io/crates/ts-rs). Ein Seiten-Struct von [laravel-rust-wayfinder](https://crates.io/crates/laravel-rust-wayfinder) kann sie dann enthalten, und `wayfinder:generate` schreibt ihr TypeScript neben das der Seite:
 
-```rust,ignore
+```rust,no_run
 use laravel_rust_mcp_access::{ListedToken, OfferedArea};
 use laravel_rust_wayfinder::Page;
 
@@ -426,6 +518,7 @@ struct Edit {
     tokens: Vec<ListedToken>,
     areas: Vec<OfferedArea>,
 }
+# fn main() {}
 ```
 
 In TypeScript beginnen ihre Namen mit `Mcp`, wie die Seiten des Pakets sie nennen, damit sie nicht mit gleichnamigen Typen anderswo zusammenstoßen, etwa dem `Access` einer Anwendung:

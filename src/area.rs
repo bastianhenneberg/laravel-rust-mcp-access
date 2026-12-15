@@ -87,9 +87,19 @@ pub trait McpArea: Copy + Eq + fmt::Debug + Send + Sync + 'static {
 
 /// The abilities of `A`'s areas and [`WRITE`], for the API tokens' provider next to the application's own:
 ///
-/// ```ignore
+/// ```no_run
+/// # use laravel_rust_api_tokens::{Abilities, ApiTokensServiceProvider};
+/// # fn example() { let _ =
 /// ApiTokensServiceProvider::new::<User>()
 ///     .abilities(Abilities::new(laravel_rust_mcp_access::abilities::<Area>()))
+/// # ; }
+/// # #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Notes, Admin }
+/// # impl laravel_rust_mcp_access::McpArea for Area { const ALL: &'static [Self] = &[Area::Notes, Area::Admin]; fn ability(self) -> laravel_rust_api_tokens::Ability { laravel_rust_api_tokens::Ability::new("notes", "Notes") } }
+/// # #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_admin: bool, is_guest: bool, is_super_admin: bool, admin_since: Option<laravel::time::Timestamp> }
+/// # impl laravel_rust_api_tokens::HasApiTokens for User { type Key = i64; async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> { Ok(None) } fn token_holder_id(&self) -> i64 { self.id } async fn may_use_tokens(&self) -> laravel::Result<bool> { Ok(true) } async fn may_grant(&self, _: &laravel_rust_api_tokens::Ability) -> laravel::Result<bool> { Ok(true) } }
+/// # impl laravel_rust_mcp_access::McpHolder for User { type Area = Area; fn holder_name(&self) -> String { self.name.clone() } async fn may_use_mcp(&self) -> laravel::Result<bool> { Ok(true) } async fn may_reach(&self, _: Area, _: laravel_rust_mcp_access::Reach<'_>) -> laravel::Result<bool> { Ok(true) } }
+/// # fn tools() -> Vec<std::sync::Arc<dyn laravel_rust_mcp_access::Tool<User>>> { Vec::new() }
+/// # fn main() {}
 /// ```
 pub fn abilities<A: McpArea>() -> impl Iterator<Item = Ability> {
     A::ALL.iter().map(|area| area.ability()).chain([WRITE])
@@ -240,12 +250,19 @@ pub trait McpHolder: HasApiTokens {
 /// holder [reaches](McpHolder::may_reach). Every other ability, [`WRITE`] and the application's own, is given: answer
 /// those before asking this, when the application limits them.
 ///
-/// ```ignore
+/// ```no_run
+/// # use laravel_rust_api_tokens::{Ability, HasApiTokens};
+/// # #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Notes, Admin }
+/// # impl laravel_rust_mcp_access::McpArea for Area { const ALL: &'static [Self] = &[Area::Notes, Area::Admin]; fn ability(self) -> laravel_rust_api_tokens::Ability { laravel_rust_api_tokens::Ability::new("notes", "Notes") } }
+/// # #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_admin: bool, is_guest: bool, is_super_admin: bool, admin_since: Option<laravel::time::Timestamp> }
+/// # impl laravel_rust_mcp_access::McpHolder for User { type Area = Area; fn holder_name(&self) -> String { self.name.clone() } async fn may_use_mcp(&self) -> laravel::Result<bool> { Ok(true) } async fn may_reach(&self, _: Area, _: laravel_rust_mcp_access::Reach<'_>) -> laravel::Result<bool> { Ok(true) } }
 /// impl HasApiTokens for User {
+/// #     type Key = i64; async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> { Ok(None) } fn token_holder_id(&self) -> i64 { self.id } async fn may_use_tokens(&self) -> laravel::Result<bool> { Ok(true) }
 ///     async fn may_grant(&self, ability: &Ability) -> laravel::Result<bool> {
 ///         laravel_rust_mcp_access::may_grant(self, ability).await
 ///     }
 /// }
+/// # fn main() {}
 /// ```
 ///
 /// # Errors
