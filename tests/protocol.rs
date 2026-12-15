@@ -1463,9 +1463,12 @@ async fn only_the_applications_own_a_trusted_or_a_loopback_host_reaches_the_endp
         .await
         .assert_forbidden()
         .assert_exact_json(turned_away("host", &Value::Null));
-    // Only an id the protocol allows comes back, text or a whole number, as from the session itself.
+    // Only an id the protocol allows comes back, text or a whole number within i64, as from the session itself.
     for (sent, answered) in [
         (json!("call-7"), json!("call-7")),
+        (json!(i64::MIN), json!(i64::MIN)),
+        (json!(i64::MAX), json!(i64::MAX)),
+        (json!(u64::MAX), Value::Null),
         (json!({ "a": 1 }), Value::Null),
         (json!([1]), Value::Null),
         (json!(true), Value::Null),

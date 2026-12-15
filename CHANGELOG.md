@@ -13,8 +13,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- A refused host or origin and a `429` send back the request's `id` only when it is text or a whole number, as the
-  session does; any other `id`, such as an object, an array or a number with a fraction, is answered with `null`.
+- A refused host or origin and a `429` send back the request's `id` only when it is text or a whole number within
+  `i64`, as the session does; any other `id`, such as an object, an array or a number with a fraction, is answered
+  with `null`.
   Until now it came back as sent.
 - The pages take English for a language they have no texts in, whatever the locale is called. A locale named like a
   property every JavaScript object has, such as `constructor`, broke the page.
