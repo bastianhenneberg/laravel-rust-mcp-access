@@ -46,8 +46,17 @@ pub trait Tool<U: McpHolder>: Send + Sync + 'static {
     fn description(&self, user: &U) -> String;
 
     /// The JSON Schema of its arguments: an object, with `required` naming the fields it needs. Take it from the type
-    /// the tool reads its arguments as, with [`schema`]; a field marked `writeOnly` there stays out of the log.
+    /// the tool reads its arguments as, with [`schema`]; a field marked `writeOnly` there, as one the type skips when
+    /// serializing (`#[serde(skip_serializing)]`), stays out of the log.
     fn input_schema(&self) -> Map<String, Value>;
+
+    /// The names of its arguments whose values stay out of the log of the calls that write, besides those of
+    /// passwords, keys, tokens and the like that every tool leaves out and the application's
+    /// [`secret_fields`](crate::McpAccessServiceProvider::secret_fields): such as `iban` of a tool that changes bank
+    /// details. Whole names, at any depth of the arguments; none unless the tool says.
+    fn secret_arguments(&self) -> &'static [&'static str] {
+        &[]
+    }
 
     /// Does it as `user`, with the request the call came in.
     fn call<'a>(&'a self, user: &'a U, arguments: Value, request: &'a McpRequest) -> Called<'a>;

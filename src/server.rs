@@ -325,7 +325,8 @@ impl<U: McpHolder + 'static> Session<U> {
             return Ok(self.answer(done).0);
         }
 
-        let logged = audit::loggable(&tool.input_schema(), &arguments, &self.secrets);
+        let secrets = self.secrets.and_arguments(tool.secret_arguments());
+        let logged = audit::loggable(&tool.input_schema(), &arguments, &secrets);
         // The action and its entry in the log are written together, or neither is.
         let done = db::transaction(async |_| {
             let value = tool.call(&self.user, arguments.clone(), &self.request).await?;

@@ -196,16 +196,33 @@ pub async fn prune(before: Timestamp) -> laravel::Result<u64> {
 ///
 /// They match parts of a field's name without regard to case, as Rails' `filter_parameters` does, and are given to
 /// [`McpAccessServiceProvider::secret_fields`](crate::McpAccessServiceProvider::secret_fields).
+///
+/// A tool adds the names of its own secret arguments with [`Tool::secret_arguments`](crate::Tool::secret_arguments):
+/// those match whole names.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct SecretFields(SecretNames);
+pub(crate) struct SecretFields {
+    names: SecretNames,
+    arguments: &'static [&'static str],
+}
 
 impl SecretFields {
     pub(crate) fn new(names: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        Self(SecretNames::default().also(names))
+        Self {
+            names: SecretNames::default().also(names),
+            arguments: &[],
+        }
+    }
+
+    /// These secret fields, and a tool's own secret `arguments`.
+    pub(crate) fn and_arguments(&self, arguments: &'static [&'static str]) -> Self {
+        Self {
+            names: self.names.clone(),
+            arguments,
+        }
     }
 
     fn hide(&self, name: &str) -> bool {
-        self.0.is_secret(name)
+        self.names.is_secret(name) || self.arguments.contains(&name)
     }
 }
 
@@ -216,17 +233,20 @@ const LONGEST_TEXT: usize = 200;
 const LARGEST_ENTRY: usize = 4 * 1024;
 
 /// The arguments as the log keeps them. Only the fields the tool's schema declares: a field the tool ignores would
-/// read as if it had been used, such as an email address a tool never changes. Secrets are removed, long texts
-/// shortened, and anything still larger than [`LARGEST_ENTRY`] is replaced by a note of its size, so a client
-/// can't fill the log.
+/// read as if it had been used, such as an email address a tool never changes. Secrets are removed, also a field
+/// the schema marks `writeOnly`, long texts shortened, and anything still larger than [`LARGEST_ENTRY`] is replaced by
+/// a note of its size, so a client can't fill the log.
 pub(crate) fn loggable(schema: &serde_json::Map<String, Value>, arguments: &Value, secrets: &SecretFields) -> Value {
     let declared = schema.get("properties").and_then(Value::as_object);
     let kept: serde_json::Map<String, Value> = arguments
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(name, _)| declared.is_some_and(|declared| declared.contains_key(*name)))
-        .map(|(name, value)| (name.clone(), shortened(value, secrets.hide(name), secrets)))
+        .filter_map(|(name, value)| Some((name, value, declared?.get(name)?)))
+        .map(|(name, value, field)| {
+            let secret = secrets.hide(name) || is_write_only(field);
+            (name.clone(), shortened(value, secret, secrets))
+        })
         .collect();
     let kept = Value::Object(kept);
 
@@ -236,6 +256,12 @@ pub(crate) fn loggable(schema: &serde_json::Map<String, Value>, arguments: &Valu
     }
 
     kept
+}
+
+/// Whether the schema of a field marks it `writeOnly`, such as a password a client sends and never reads (JSON
+/// Schema Validation §9.4).
+fn is_write_only(field: &Value) -> bool {
+    field.get("writeOnly").and_then(Value::as_bool) == Some(true)
 }
 
 // Within a secret, only `true`, `false` and `null` stay: a switch such as `password_reset` is never secret itself, and
@@ -423,6 +449,35 @@ mod tests {
         assert_eq!(
             logged,
             json!({ "IBAN": "[removed]", "card_number": "[removed]", "name": "Ada" })
+        );
+    }
+
+    #[test]
+    fn a_tools_own_secret_arguments_and_write_only_fields_vanish_by_their_whole_names() {
+        let schema = json!({ "properties": {
+            "account": {}, "accounts_count": {}, "reminder": { "type": "string", "writeOnly": true },
+            "label": { "writeOnly": false }, "note": {},
+        } })
+        .as_object()
+        .cloned()
+        .unwrap();
+        let secrets = SecretFields::default().and_arguments(&["account"]);
+
+        let logged = loggable(
+            &schema,
+            &json!({
+                "account": "DE02 1203", "accounts_count": 2, "reminder": "Call Bob", "label": "Home",
+                "note": { "account": "AT61 1904" },
+            }),
+            &secrets,
+        );
+
+        assert_eq!(
+            logged,
+            json!({
+                "account": "[removed]", "accounts_count": 2, "reminder": "[removed]", "label": "Home",
+                "note": { "account": "[removed]" },
+            })
         );
     }
 

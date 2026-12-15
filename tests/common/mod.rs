@@ -171,6 +171,9 @@ pub struct NewNote {
     new_password: Option<String>,
     #[serde(default)]
     color: Option<Color>,
+    /// Sent and never read back: `writeOnly` in the schema.
+    #[serde(default, skip_serializing)]
+    reminder: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, Enum, schemars::JsonSchema)]
@@ -248,10 +251,14 @@ impl Tool<User> for AddNote {
         schema::<NewNote>()
     }
 
+    fn secret_arguments(&self) -> &'static [&'static str] {
+        &["color"]
+    }
+
     fn call<'a>(&'a self, user: &'a User, arguments: Value, _: &'a McpRequest) -> Called<'a> {
         Box::pin(async move {
             let new: NewNote = laravel_rust_mcp_access::arguments(arguments).await?;
-            let _ = (new.new_password, new.color);
+            let _ = (new.new_password, new.color, new.reminder);
             let note = create!(Note {
                 user_id: user.id,
                 body: new.body

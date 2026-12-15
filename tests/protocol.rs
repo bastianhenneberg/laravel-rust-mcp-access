@@ -944,6 +944,30 @@ async fn a_tool_does_its_work_and_every_write_is_logged(app: Application) -> lar
 }
 
 #[laravel::test(app = common::create)]
+async fn a_tool_keeps_its_own_secret_and_write_only_arguments_out_of_the_log(app: Application) -> laravel::Result<()> {
+    let token = User::named("Ada")
+        .await?
+        .token(&[Area::Notes], Access::ReadWrite)
+        .await?;
+
+    call(
+        &app,
+        &token,
+        "notes_add",
+        json!({ "body": "Milk", "color": "blue", "reminder": "Call Bob at 0171 2345678" }),
+    )
+    .await;
+
+    let logged = McpAction::query().first_or_fail().await?;
+    assert_eq!(
+        logged.arguments.0,
+        json!({ "body": "Milk", "color": "[removed]", "reminder": "[removed]" })
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn a_refusal_tells_its_reason_and_nothing_a_developer_added(app: Application) -> laravel::Result<()> {
     let token = User::named("Ada")
         .await?
