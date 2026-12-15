@@ -2,7 +2,7 @@ use std::fmt;
 
 use laravel::prelude::*;
 use laravel::validation::InvalidInput;
-use laravel_rust_api_tokens::{Ability, HasApiTokens};
+use laravel_rust_api_tokens::{Ability, ApiToken, HasApiTokens};
 use serde::{Deserialize, Serialize};
 
 use crate::notice::Notice;
@@ -182,6 +182,16 @@ pub async fn offered_to<H: McpHolder>(holder: &H) -> laravel::Result<Vec<Offered
         .collect())
 }
 
+/// How a holder is asked whether they [reach](McpHolder::may_reach) an area.
+#[derive(Debug, Clone, Copy)]
+pub enum Reach<'a> {
+    /// To give the area: on the token form, an authorization server's consent page and the pages that list the areas
+    /// a holder may tick.
+    Granting,
+    /// Through this token, which a request came with.
+    Through(&'a ApiToken),
+}
+
 /// Whoever holds tokens, as far as MCP needs to know them beyond [`HasApiTokens`]: the application's users, and perhaps
 /// service accounts.
 ///
@@ -198,11 +208,13 @@ pub trait McpHolder: HasApiTokens {
     /// Checked on every request after the token, so a token stops working for MCP the moment this no longer holds.
     fn may_use_mcp(&self) -> impl Future<Output = laravel::Result<bool>> + Send;
 
-    /// Whether the holder may reach `area`, such as an administrator the administration. Answer with a `match` over
-    /// every area, so that an area added later stays closed until the application decides who reaches it: unlike
-    /// [`may_grant`](HasApiTokens::may_grant), which grants everything unless the application says otherwise, this has
-    /// no default.
-    fn may_reach(&self, area: Self::Area) -> impl Future<Output = laravel::Result<bool>> + Send;
+    /// Whether the holder may reach `area`, such as an administrator the administration, when [`Reach`] says how: to
+    /// give it to a token, or through the token a request came with, which the application may hold to less than the
+    /// holder, such as an everyday token of an administrator that leaves out what only a token ticked for it reaches.
+    /// Answer with a `match` over every area, so that an area added later stays closed until the application decides
+    /// who reaches it: unlike [`may_grant`](HasApiTokens::may_grant), which grants everything unless the application
+    /// says otherwise, this has no default.
+    fn may_reach(&self, area: Self::Area, reach: Reach<'_>) -> impl Future<Output = laravel::Result<bool>> + Send;
 
     /// Runs `work`, everything a request does after it signed in, in the holder's language. Without translations, as
     /// it is.
@@ -241,7 +253,7 @@ pub trait McpHolder: HasApiTokens {
 /// When [`McpHolder::may_reach`] fails.
 pub async fn may_grant<H: McpHolder>(holder: &H, ability: &Ability) -> laravel::Result<bool> {
     match H::Area::of(ability) {
-        Some(area) => holder.may_reach(area).await,
+        Some(area) => holder.may_reach(area, Reach::Granting).await,
         None => Ok(true),
     }
 }
@@ -250,7 +262,7 @@ pub async fn may_grant<H: McpHolder>(holder: &H, ability: &Ability) -> laravel::
 pub(crate) async fn reachable<H: McpHolder>(holder: &H) -> laravel::Result<Vec<H::Area>> {
     let mut reachable = Vec::new();
     for &area in H::Area::ALL {
-        if holder.may_reach(area).await? {
+        if holder.may_reach(area, Reach::Granting).await? {
             reachable.push(area);
         }
     }

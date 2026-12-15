@@ -107,7 +107,7 @@ Implementiere `HasApiTokens` für den, der Tokens hält, meist dein Benutzermode
 
 ```rust,ignore
 use laravel_rust_api_tokens::{Ability, HasApiTokens};
-use laravel_rust_mcp_access::{McpHolder, WRITE};
+use laravel_rust_mcp_access::{McpHolder, Reach, WRITE};
 
 impl HasApiTokens for User {
     // find_token_holder, token_holder_id, may_use_tokens... wie für jedes API-Token, und ob der Benutzer einem Token eine
@@ -134,7 +134,7 @@ impl McpHolder for User {
     }
 
     // Jeder Bereich beim Namen, damit einer, der später dazukommt, zu bleibt, bis du entscheidest, wer ihn erreicht.
-    fn may_reach(&self, area: Area) -> impl Future<Output = laravel::Result<bool>> + Send {
+    fn may_reach(&self, area: Area, _reach: Reach<'_>) -> impl Future<Output = laravel::Result<bool>> + Send {
         std::future::ready(Ok(match area {
             Area::Notes => true,
             Area::Admin => self.is_admin,
@@ -144,6 +144,21 @@ impl McpHolder for User {
 ```
 
 Ein Token erreicht einen Bereich, solange es dessen Fähigkeit hat und sein Inhaber den Bereich noch erreichen und die Fähigkeit noch vergeben darf, beides gefragt bei jeder Anfrage: Nimmst du ein Recht weg, nimmst du es auch den Tokens des Benutzers, sofort. `may_reach` hat keine Vorgabe: `may_grant` vergibt alles, solange du nichts anderes sagst, und eine Anwendung, die es vergäße, öffnete jeden Bereich für jeden. Ebenso `mcp:write`: Ein Inhaber, dessen `may_grant` es ablehnt, stellt nur lesende Tokens aus, und seine Tokens hören auf zu schreiben. `laravel_rust_mcp_access::may_grant` beantwortet die Bereiche mit `may_reach`, so bietet alles, was Fähigkeiten aus `grantable` anbietet, etwa die Zustimmungsseite eines Autorisierungsservers, nur die Bereiche an, die der Inhaber erreicht.
+
+`Reach` sagt `may_reach`, wie gefragt wird: `Reach::Granting`, um den Bereich zu vergeben, im Token-Formular, auf einer Zustimmungsseite und auf den Seiten, die die Bereiche aufzählen, und `Reach::Through(token)` für eine Anfrage, die mit diesem Token kam. Eine Anwendung, die manche Tokens auf weniger hält als ihren Inhaber, antwortet nach dem Token, etwa so, dass ein Token aus der Zeit, bevor sein Inhaber Administrator wurde, der Verwaltung fernbleibt:
+
+```rust,ignore
+fn may_reach(&self, area: Area, reach: Reach<'_>) -> impl Future<Output = laravel::Result<bool>> + Send {
+    let since_admin = match reach {
+        Reach::Granting => true,
+        Reach::Through(token) => self.admin_since.is_some_and(|since| token.created_at >= since),
+    };
+    std::future::ready(Ok(match area {
+        Area::Notes => true,
+        Area::Admin => self.is_admin && since_admin,
+    }))
+}
+```
 
 Jedes API-Token der Anwendung zählt, wofür es auch ausgestellt wurde: Eines mit der Fähigkeit eines Bereichs oder mit `*` erreicht den Bereich, soweit sein Inhaber darf, und eines ohne erreicht nichts. Eine Fähigkeit erkennt man allein an ihrem Namen; vergibt die Anwendung später eine eigene Fähigkeit unter dem Namen eines gestrichenen Bereichs, lebt sie in den Tokens wieder auf, die ihn noch tragen.
 

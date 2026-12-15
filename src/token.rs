@@ -8,7 +8,7 @@ use laravel_rust_api_tokens::{Ability, ApiToken, NewAccessToken};
 use serde::Serialize;
 use unicode_general_category::{GeneralCategory, get_general_category};
 
-use crate::area::{Access, Areas, McpArea, McpHolder, WRITE, reachable};
+use crate::area::{Access, Areas, McpArea, McpHolder, Reach, WRITE, reachable};
 use crate::messages::{AREA_CLOSED, AREAS_REQUIRED, WRITE_CLOSED};
 use crate::settings::McpSettings;
 
@@ -70,13 +70,14 @@ pub async fn issue<H: McpHolder>(holder: &H, new: NewToken<H::Area>) -> laravel:
 }
 
 /// Whether `holder`'s `token` reaches `area`: it has the area's ability, its holder may still
-/// [reach](McpHolder::may_reach) the area, and, on the token a request came with, may still grant the ability.
+/// [reach](McpHolder::may_reach) the area through it, and, on the token a request came with, may still grant the
+/// ability.
 ///
 /// # Errors
 ///
 /// When [`McpHolder::may_reach`] fails.
 pub async fn reaches<H: McpHolder>(holder: &H, token: &ApiToken, area: H::Area) -> laravel::Result<bool> {
-    Ok(token.can(area.ability()) && holder.may_reach(area).await?)
+    Ok(token.can(area.ability()) && holder.may_reach(area, Reach::Through(token)).await?)
 }
 
 /// How far `token` may act within its areas.

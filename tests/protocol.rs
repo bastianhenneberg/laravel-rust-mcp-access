@@ -3,7 +3,7 @@ mod common;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 
-use common::{ADMIN, Area, ListNotes, Note, User};
+use common::{ADMIN, Area, ListNotes, NOTES, Note, User};
 use laravel::axum::body::{Body, to_bytes};
 use laravel::axum::http::Request;
 use laravel::axum::http::header::ACCEPT;
@@ -15,7 +15,7 @@ use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::{ApiToken, HasApiTokens};
 use laravel_rust_mcp_access::{
     ARGUMENTS_UNREADABLE, Access, AreaState, ListedToken, McpAccessServiceProvider, McpAction, McpSettings, Origin,
-    Outcome, Tool, WRITE, is_connected, reaches, record_from_browser,
+    Outcome, Tool, WRITE, is_connected, offered_to, reaches, record_from_browser,
 };
 use serde_json::Value;
 use tower::ServiceExt;
@@ -787,6 +787,42 @@ async fn a_token_reaches_no_area_its_holder_may_not_reach_whatever_it_was_given(
     update!(ada { is_admin: true }).await?;
     assert!(reaches(&ada, &token, Area::Admin).await?);
     assert_eq!(listed(&app, plain).await, ["admin_users_count", "admin_request_shown"]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_application_may_hold_a_token_to_less_than_its_holder_reaches(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada { is_admin: true }).await?;
+    let everyday = ada.create_token("Everyday").abilities([NOTES, ADMIN]).await?;
+    let ticked = ada.create_token("Laptop").abilities([NOTES, ADMIN]).await?;
+
+    assert!(!reaches(&ada, &ApiToken::find_or_fail(everyday.token.id).await?, Area::Admin).await?);
+    let listed_everyday = listed(&app, everyday.plain_text_token.expose()).await;
+    assert!(listed_everyday.contains(&"notes_list".to_owned()));
+    assert!(!listed_everyday.contains(&"admin_users_count".to_owned()));
+    rpc(
+        &app,
+        everyday.plain_text_token.expose(),
+        "tools/call",
+        json!({ "name": "admin_users_count" }),
+    )
+    .await
+    .assert_ok()
+    .assert_json(json!({ "error": { "code": -32602, "message": "Unknown tool: admin_users_count" } }));
+
+    assert!(reaches(&ada, &ApiToken::find_or_fail(ticked.token.id).await?, Area::Admin).await?);
+    assert!(
+        listed(&app, ticked.plain_text_token.expose())
+            .await
+            .contains(&"admin_users_count".to_owned())
+    );
+    assert_eq!(
+        offered_to(&ada).await?.len(),
+        2,
+        "giving the area asks about the holder alone"
+    );
 
     Ok(())
 }

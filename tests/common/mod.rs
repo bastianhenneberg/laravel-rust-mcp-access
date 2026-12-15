@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
 use laravel_rust_mcp_access::{
     Access, Asking, Called, Described, Effect, Holder, HolderIds, McpAccessServiceProvider, McpAdministration, McpArea,
-    McpHolder, McpRequest, NewToken, Notice, SwitchedOn, Tool, Visible, WRITE, issue, schema,
+    McpHolder, McpRequest, NewToken, Notice, Reach, SwitchedOn, Tool, Visible, WRITE, issue, schema,
 };
 use serde_json::{Map, Value};
 
@@ -109,11 +109,12 @@ impl McpHolder for User {
         std::future::ready(Ok(self.is_active))
     }
 
-    /// Administration for administrators only.
-    fn may_reach(&self, area: Area) -> impl Future<Output = laravel::Result<bool>> + Send {
+    /// Administration for administrators only, and not through a token they named "Everyday".
+    fn may_reach(&self, area: Area, reach: Reach<'_>) -> impl Future<Output = laravel::Result<bool>> + Send {
+        let everyday = matches!(reach, Reach::Through(token) if token.name == "Everyday");
         std::future::ready(Ok(match area {
             Area::Notes => true,
-            Area::Admin => self.is_admin,
+            Area::Admin => self.is_admin && !everyday,
         }))
     }
 

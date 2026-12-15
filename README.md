@@ -107,7 +107,7 @@ Implement `HasApiTokens` for whoever holds tokens, usually your user model, as t
 
 ```rust,ignore
 use laravel_rust_api_tokens::{Ability, HasApiTokens};
-use laravel_rust_mcp_access::{McpHolder, WRITE};
+use laravel_rust_mcp_access::{McpHolder, Reach, WRITE};
 
 impl HasApiTokens for User {
     // find_token_holder, token_holder_id, may_use_tokens... as for any API token, and whether the user may give a
@@ -135,7 +135,7 @@ impl McpHolder for User {
     }
 
     // Every area by name, so that one added later stays closed until you decide who reaches it.
-    fn may_reach(&self, area: Area) -> impl Future<Output = laravel::Result<bool>> + Send {
+    fn may_reach(&self, area: Area, _reach: Reach<'_>) -> impl Future<Output = laravel::Result<bool>> + Send {
         std::future::ready(Ok(match area {
             Area::Notes => true,
             Area::Admin => self.is_admin,
@@ -145,6 +145,21 @@ impl McpHolder for User {
 ```
 
 A token reaches an area while it has the area's ability and its holder may still reach the area and grant the ability, both asked on every request, so taking a permission away takes it from the user's tokens at once. `may_reach` has no default: `may_grant` grants everything unless you say otherwise, so an application that forgot it would open every area to everyone. Likewise `mcp:write`: a holder whose `may_grant` refuses it issues only tokens that read, and their tokens stop writing. `laravel_rust_mcp_access::may_grant` answers the areas by `may_reach`, so whatever offers abilities from `grantable`, such as the consent page of an authorization server, offers only the areas the holder reaches.
+
+`Reach` tells `may_reach` how it is asked: `Reach::Granting` to give the area, on the token form, a consent page and the pages that list the areas, and `Reach::Through(token)` for a request that came with that token. An application that holds some tokens to less than their holder answers by the token, such as a token made before its holder became an administrator, which keeps out of the administration:
+
+```rust,ignore
+fn may_reach(&self, area: Area, reach: Reach<'_>) -> impl Future<Output = laravel::Result<bool>> + Send {
+    let since_admin = match reach {
+        Reach::Granting => true,
+        Reach::Through(token) => self.admin_since.is_some_and(|since| token.created_at >= since),
+    };
+    std::future::ready(Ok(match area {
+        Area::Notes => true,
+        Area::Admin => self.is_admin && since_admin,
+    }))
+}
+```
 
 Every API token of the application counts, whatever it was issued for: one with an area's ability, or with `*`, reaches the area as far as its holder may, and one without any reaches nothing. An ability is known by its name alone, so an application ability given later under the name of an area you dropped comes back to life in the tokens that still carry it.
 
