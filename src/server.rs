@@ -372,6 +372,12 @@ impl<U: McpHolder + 'static> Session<U> {
             return (to_value(&result), Outcome::Denied);
         }
 
+        if error.status() == StatusCode::FORBIDDEN
+            && let Some(reason) = reason_for_refusal(&error)
+        {
+            return (to_value(&CallToolResult::error(vec![ContentBlock::text(reason)])), Outcome::Denied);
+        }
+
         let notice = Notice::for_status(error.status());
         let outcome = if notice == Notice::Failed {
             laravel::report(error);
@@ -387,6 +393,20 @@ impl<U: McpHolder + 'static> Session<U> {
         let text = self.user.translate(notice);
         to_value(&CallToolResult::error(vec![ContentBlock::text(text)]))
     }
+}
+
+/// The words a framework's policy uses when it says no without a reason of its own.
+const UNAUTHORIZED: &str = "This action is unauthorized.";
+
+/// Why a tool turned the call away, as the framework shows a client the reason of a `4xx`: the message of the refusal
+/// itself, such as `abort_with(403, …)` or `Access::deny(…)` gives it, without the context a developer added on its
+/// way. None when it says no more than the status does, which the holder's own words say better.
+fn reason_for_refusal(error: &laravel::Error) -> Option<String> {
+    let reason = error.chain().last()?.to_string();
+    let says_only_the_status =
+        reason.is_empty() || reason == UNAUTHORIZED || Some(reason.as_str()) == error.status().canonical_reason();
+
+    (!says_only_the_status).then_some(reason)
 }
 
 /// Why a request gets no result.

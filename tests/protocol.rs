@@ -944,6 +944,41 @@ async fn a_tool_does_its_work_and_every_write_is_logged(app: Application) -> lar
 }
 
 #[laravel::test(app = common::create)]
+async fn a_refusal_tells_its_reason_and_nothing_a_developer_added(app: Application) -> laravel::Result<()> {
+    let token = User::named("Ada")
+        .await?
+        .token(&[Area::Notes], Access::ReadWrite)
+        .await?;
+
+    for (body, text) in [
+        ("only the author", "Only the author may change this."),
+        ("denied", "Notes are read-only on Sundays."),
+        ("with context", "Only the author may change this."),
+        ("denied, no reason", "[mcp-access.forbidden] You may not do that."),
+        ("forbidden", "[mcp-access.forbidden] You may not do that."),
+        ("boom", "[mcp-access.failed] Something went wrong."),
+    ] {
+        let refused = call(&app, &token, "notes_add", json!({ "body": body })).await;
+        assert_eq!(refused.pointer("/result/isError"), Some(&json!(true)), "{body}");
+        assert_eq!(refused.pointer("/result/content/0/text"), Some(&json!(text)), "{body}");
+    }
+    let outcomes = McpAction::query().order_by(McpAction::id.asc()).get().await?;
+    assert_eq!(
+        outcomes.iter().map(|action| action.outcome).collect::<Vec<_>>(),
+        [
+            Outcome::Denied,
+            Outcome::Denied,
+            Outcome::Denied,
+            Outcome::Denied,
+            Outcome::Denied,
+            Outcome::Failed
+        ]
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn arguments_that_dont_fit_are_named_field_by_field(app: Application) -> laravel::Result<()> {
     let token = User::named("Ada")
         .await?

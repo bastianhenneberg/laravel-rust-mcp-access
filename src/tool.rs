@@ -28,8 +28,9 @@ pub type SwitchedOn<'a> = Pin<Box<dyn Future<Output = laravel::Result<bool>> + S
 /// **before** it reads its [`arguments`], so that errors don't tell a stranger that a hidden record exists.
 ///
 /// An error from [`call`](Tool::call) becomes the client's answer: a status of `404` reads as "not found", `403` as
-/// a missing permission, [`InvalidInput`] as the messages by field, and anything else as an internal error, which is
-/// reported and not shown.
+/// a missing permission, with the refusal's reason when it gives one (`abort_with(403, …)`, `Access::deny(…)`) but not
+/// the context added on its way, [`InvalidInput`] as the messages by field, and anything else as an internal error,
+/// which is reported and not shown.
 pub trait Tool<U: McpHolder>: Send + Sync + 'static {
     /// Its name, `area_action`, such as `users_list`.
     fn name(&self) -> &'static str;

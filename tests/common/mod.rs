@@ -222,7 +222,8 @@ impl Tool<User> for ListNotes {
 }
 
 /// Adds a note, or fails as its body asks: `hidden` as a record that isn't there, `forbidden` as a policy that
-/// refuses, `busy` as a limit of one a minute, `crowded` as a `429` that doesn't say how long to wait, `boom` as a bug.
+/// refuses, `only the author`, `denied`, `denied, no reason` and `with context` as refusals with and
+/// without a reason, `busy` as a limit of one a minute, `crowded` as a `429` that doesn't say how long to wait, `boom` as a bug.
 /// A note `huge` answers with its body written out to more than 1 MiB.
 pub struct AddNote;
 
@@ -259,6 +260,13 @@ impl Tool<User> for AddNote {
             match note.body.as_str() {
                 "hidden" => return Err(laravel::abort(404)),
                 "forbidden" => return Err(laravel::abort(403)),
+                "only the author" => return Err(laravel::abort_with(403, "Only the author may change this.")),
+                "denied" => laravel::auth::Access::deny("Notes are read-only on Sundays.").authorize()?,
+                "denied, no reason" => laravel::auth::Access::from(false).authorize()?,
+                "with context" => {
+                    return Err(laravel::abort_with(403, "Only the author may change this."))
+                        .context("note 7 at /srv/app/src/notes.rs is locked by row lock 4711");
+                }
                 "busy" => {
                     for _ in 0..2 {
                         laravel::rate_limit::attempt("notes", laravel::rate_limit::Limit::per_minute(1)).await??;
