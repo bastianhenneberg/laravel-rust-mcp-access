@@ -24,6 +24,8 @@ pub enum Notice {
     },
     /// Anything else went wrong, which is reported and not shown.
     Failed,
+    /// A writing call met others at the same time on every attempt, and changed nothing: the client may try again.
+    Conflict,
     /// A reading tool's answer is over 1 MiB: the client is asked for less, such as with a filter or a smaller page.
     TooLarge,
     /// The tool changes data and the token may only read: its client is asked to sign in again and allow `mcp:write`.
@@ -40,6 +42,7 @@ impl Notice {
         Notice::TooManyAttempts,
         Notice::TryAgainIn { seconds: 1 },
         Notice::Failed,
+        Notice::Conflict,
         Notice::TooLarge,
         Notice::NeedsWrite,
     ];
@@ -53,6 +56,7 @@ impl Notice {
             Notice::TooManyAttempts => "mcp-access.too_many_attempts",
             Notice::TryAgainIn { .. } => "mcp-access.try_again_in",
             Notice::Failed => "mcp-access.failed",
+            Notice::Conflict => "mcp-access.conflict",
             Notice::TooLarge => "mcp-access.too_large",
             Notice::NeedsWrite => "mcp-access.needs_write",
         }
@@ -77,6 +81,9 @@ impl Notice {
             Notice::TryAgainIn { seconds: 1 } => "Too many attempts. Try again in 1 second.".to_owned(),
             Notice::TryAgainIn { seconds } => format!("Too many attempts. Try again in {seconds} seconds."),
             Notice::Failed => "Something went wrong.".to_owned(),
+            Notice::Conflict => {
+                "Others changed the same data at the same time. Nothing was changed; try again.".to_owned()
+            }
             Notice::TooLarge => {
                 "The answer is larger than 1 MiB. Ask for less, such as with a filter or a smaller page.".to_owned()
             }

@@ -464,6 +464,22 @@ pub fn configure_without_database(
     answer: fn(McpAccessServiceProvider<User>) -> McpAccessServiceProvider<User>,
     tokens: ApiTokensServiceProvider,
 ) -> ApplicationBuilder {
+    configure_with_tools(answer, tokens, || {
+        vec![
+            Arc::new(ListNotes),
+            Arc::new(AddNote),
+            Arc::new(CountUsers),
+            Arc::new(ShowRequest),
+        ]
+    })
+}
+
+/// The test application of [`configure_without_database`] with `tools` in place of the usual ones.
+pub fn configure_with_tools(
+    answer: fn(McpAccessServiceProvider<User>) -> McpAccessServiceProvider<User>,
+    tokens: ApiTokensServiceProvider,
+    tools: fn() -> Vec<Arc<dyn Tool<User>>>,
+) -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_migrations(migrations())
@@ -471,14 +487,8 @@ pub fn configure_without_database(
             auth.session::<model::Users<User>>();
         })
         .with_providers(move |providers| {
-            let tools: [Arc<dyn Tool<User>>; 4] = [
-                Arc::new(ListNotes),
-                Arc::new(AddNote),
-                Arc::new(CountUsers),
-                Arc::new(ShowRequest),
-            ];
             providers.add(tokens);
-            providers.add(answer(McpAccessServiceProvider::new(tools)));
+            providers.add(answer(McpAccessServiceProvider::new(tools())));
             #[cfg(feature = "ui")]
             providers.add(laravel_rust_wayfinder::WayfinderServiceProvider::new());
         })

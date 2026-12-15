@@ -59,6 +59,13 @@ pub trait Tool<U: McpHolder>: Send + Sync + 'static {
     }
 
     /// Does it as `user`, with the request the call came in.
+    ///
+    /// A tool that writes may run more than once for one call: when the database ends the call's transaction for a
+    /// conflict with another call at the same time, the server rolls it back and runs it again after a short pause,
+    /// three times at most. What it does in the database rolls back with each attempt; what it does elsewhere, such as
+    /// sending a mail, belongs in [`db::after_commit`](laravel::db::after_commit), which runs once, after the call is
+    /// done. Its own [`db::transaction_with_attempts`](laravel::db::transaction_with_attempts) runs only once inside
+    /// the call's transaction.
     fn call<'a>(&'a self, user: &'a U, arguments: Value, request: &'a McpRequest) -> Called<'a>;
 
     /// Whether it is there right now, such as while the package that brings it is switched on. Asked once a request;

@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -11,6 +12,7 @@ use laravel::db;
 use laravel::feature;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit, TooManyAttempts};
+use laravel::task;
 use laravel::validation::InvalidInput;
 use laravel_rust_api_tokens::{ApiToken, Authentication, Rejection, authenticate_for};
 use rmcp::model::{
@@ -42,6 +44,11 @@ const SERVER_META: &str = "io.modelcontextprotocol/serverInfo";
 /// The largest answer of a reading tool, as JSON. A model that gets more fills its context with it; it is told to ask
 /// for less instead.
 const LARGEST_ANSWER: usize = 1024 * 1024;
+
+/// How long a writing call that the database ended for a conflict with another waits before it runs again, once per
+/// pause: a call run again at once meets the same other call, which on SQLite, with one writer at a time, still holds
+/// the database.
+const PAUSES: [Duration; 2] = [Duration::from_millis(50), Duration::from_millis(150)];
 
 /// Answers every MCP request at the route [`routes`](crate::routes) gives it.
 pub(crate) async fn serve<U: McpHolder + 'static>(
@@ -327,13 +334,21 @@ impl<U: McpHolder + 'static> Session<U> {
 
         let secrets = self.secrets.and_arguments(tool.secret_arguments());
         let logged = audit::loggable(&tool.input_schema(), &arguments, &secrets);
-        // The action and its entry in the log are written together, or neither is.
-        let done = db::transaction(async |_| {
-            let value = tool.call(&self.user, arguments.clone(), &self.request).await?;
-            audit::record(&self.user, self.request.token(), name, &logged, Outcome::Done).await?;
-            Ok(value)
-        })
-        .await;
+        // The action and its entry in the log are written together, or neither is: again from the start when the
+        // database ends the transaction for a conflict with another, as a tool's own retries can't inside this one.
+        let mut pauses = PAUSES.into_iter();
+        let done = loop {
+            let done = db::transaction(async |_| {
+                let value = tool.call(&self.user, arguments.clone(), &self.request).await?;
+                audit::record(&self.user, self.request.token(), name, &logged, Outcome::Done).await?;
+                Ok(value)
+            })
+            .await;
+            match (&done, pauses.next()) {
+                (Err(error), Some(pause)) if is_a_conflict(error) => task::sleep(pause).await,
+                _ => break done,
+            }
+        };
         let failed = done.is_err();
         let (result, outcome) = self.answer(done);
         if failed {
@@ -373,10 +388,21 @@ impl<U: McpHolder + 'static> Session<U> {
             return (to_value(&result), Outcome::Denied);
         }
 
+        if is_a_conflict(&error) {
+            tracing::warn!(
+                attempts = PAUSES.len() + 1,
+                "an MCP tool's call kept meeting others at the same time: {error}"
+            );
+            return (self.notice(Notice::Conflict), Outcome::Failed);
+        }
+
         if error.status() == StatusCode::FORBIDDEN
             && let Some(reason) = reason_for_refusal(&error)
         {
-            return (to_value(&CallToolResult::error(vec![ContentBlock::text(reason)])), Outcome::Denied);
+            return (
+                to_value(&CallToolResult::error(vec![ContentBlock::text(reason)])),
+                Outcome::Denied,
+            );
         }
 
         let notice = Notice::for_status(error.status());
@@ -394,6 +420,24 @@ impl<U: McpHolder + 'static> Session<U> {
         let text = self.user.translate(notice);
         to_value(&CallToolResult::error(vec![ContentBlock::text(text)]))
     }
+}
+
+/// Whether the database ended the call's transaction for a conflict with another at the same time: a deadlock, a
+/// serialization failure, a lock it waited for in vain, a row changed since it was read (MySQL and MariaDB) or a
+/// database busy or locked (SQLite). The same errors [`db::transaction_with_attempts`] runs again for.
+fn is_a_conflict(error: &laravel::Error) -> bool {
+    error
+        .downcast_ref::<db::DatabaseError>()
+        .and_then(db::DatabaseError::as_server_error)
+        .is_some_and(|server| {
+            matches!(
+                server.kind,
+                db::ErrorKind::Deadlock
+                    | db::ErrorKind::SerializationFailure
+                    | db::ErrorKind::Busy
+                    | db::ErrorKind::Locked
+            ) || matches!(server.mysql_errno, Some(1020 | 1205 | 1213))
+        })
 }
 
 /// The words a framework's policy uses when it says no without a reason of its own.
