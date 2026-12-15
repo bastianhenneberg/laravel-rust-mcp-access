@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-mcp-access"
-version = "0.9.1"
+version = "0.10.0"
 edition = "2024"
 rust-version = "1.99"
 description = "MCP for Laravel for Rust applications, over API tokens that act with their holder's own rights."
@@ -87,6 +87,9 @@ schemars = "1.2"
 serde_json = "1"
 # tower (MIT), axum's own: the boot's test sends a request through the router, as a server that boots late would.
 tower = { version = "0.5", features = ["util"] }
+# anyhow (MIT/Apache-2.0), the framework's own error type inside: a tool's refusal wrapped in its context, as a tool
+# that uses anyhow returns one.
+anyhow = "1"
 # The authorization server of the same author that `authorized_here` is for (MIT): a test has both name one issuer and
 # one resource under every host, as a client compares them.
 laravel-rust-oauth = "0.7.0"

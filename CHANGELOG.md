@@ -4,6 +4,58 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.10.0 – 2026-12-15
+
+Built on laravel-rust-oauth 0.7. With the application's own authorization server, the endpoint is a resource of each
+host the application trusts, such as a tenant's; a writing call that meets another at the same time runs again instead
+of failing; a tool names its own secret arguments; and a refusal tells the client its reason.
+
+### Upgrading
+
+See [Upgrading from 0.9](README.md#upgrading-from-09) in the README: `may_reach` takes a `Reach`, `resource` takes
+the issuer, translate `mcp-access.conflict`, and move what a writing tool does outside the database into
+`db::after_commit`.
+
+### Added
+
+- `authorized_here()`: the application's own authorization server, such as laravel-rust-oauth in the same application.
+  Under a host trusted through `trust_hosts`, the endpoint's metadata, challenge and the tokens it takes name that
+  host, written as laravel-rust-oauth 0.7 writes its issuer (`APP_URL`'s scheme, lower case, no dot at the end, a port
+  only when it isn't the scheme's own); every other host finds `APP_URL`'s. `authorized_by(issuer)` keeps `APP_URL`'s
+  resource under every host.
+- `Reach`, which `McpHolder::may_reach` gets: `Reach::Granting` when an area is given, `Reach::Through(&token)` when a
+  request uses it, so a holder can hold some tokens to less than it reaches itself.
+- `Tool::secret_arguments`: the arguments a tool keeps out of the log by their whole names, such as `&["iban"]`, at
+  any depth, read as the shared list reads names. A field its schema marks `writeOnly`, as `schema::<T>()` does for
+  one `T` skips when serializing, stays out too, at any depth of the arguments and behind a `$ref`.
+- `Notice::Conflict`, `mcp-access.conflict`: what a client reads when its writing call kept meeting others.
+
+### Changed
+
+- `resource` takes the issuer it is the resource of: `resource(issuer: &str) -> String`, the shape
+  laravel-rust-oauth 0.7 asks for.
+- A writing call that the database ends for a conflict with another at the same time (a deadlock, a serialization
+  failure, a lock it waited for in vain, MySQL's and MariaDB's 1020, SQLite busy or locked) runs again from the start
+  after a short pause, three times at most, and then answers `mcp-access.conflict` and is logged as failed. Before, it
+  failed at once with `mcp-access.failed` and an error in the log.
+- A tool's refusal (`403`) tells the client the reason the tool gave, as the framework shows the message of a `4xx`:
+  the message of the error that set the status, never its causes or the context a developer added. A refusal without
+  a reason of its own still answers only that it isn't allowed.
+- Every `429` of the token check, the one for too many lookups from one address at once included, answers as JSON-RPC
+  with the request's `id` and `Retry-After`.
+- The token dialog brings its first error into view when the server refuses the form.
+
+### Documentation
+
+- The examples in both READMEs and in the API docs compile as doctests instead of being ignored.
+- The docs name `i64` as the whole number an `id` comes back as, and link the issuing limit.
+
+### Tests
+
+- An application whose areas name one ability twice doesn't boot.
+- Writing calls at the same time on PostgreSQL, MySQL, MariaDB and SQLite, on a database of their own.
+- The endpoint and laravel-rust-oauth 0.7 name one issuer and one resource under every host.
+
 ## 0.9.1 – 2026-12-13
 
 ### Upgrading

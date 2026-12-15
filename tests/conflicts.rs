@@ -88,16 +88,23 @@ impl Tool<User> for ChangeTwoNotes {
     }
 }
 
-/// How often [`AlwaysInConflict`] ran.
-static RUNS_IN_CONFLICT: AtomicUsize = AtomicUsize::new(0);
+/// How often [`FailsEveryTime`] ran for the last call.
+static RUNS: AtomicUsize = AtomicUsize::new(0);
 
-/// Meets a conflict every time it runs: the database fails it as one that ended for a serialization failure
-/// (PostgreSQL) or a deadlock (MySQL, MariaDB).
-struct AlwaysInConflict;
+/// Fails every time it runs, as its argument asks: `conflict` as a transaction the database ended for a serialization
+/// failure (PostgreSQL) or a deadlock (MySQL, MariaDB), `lock wait` and `changed row` by MySQL's and MariaDB's own
+/// numbers for a lock waited for in vain and a row changed since it was read, `missing table` as an error of another
+/// kind.
+struct FailsEveryTime;
 
-impl Tool<User> for AlwaysInConflict {
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct Failure {
+    failure: String,
+}
+
+impl Tool<User> for FailsEveryTime {
     fn name(&self) -> &'static str {
-        "notes_always_in_conflict"
+        "notes_fail_every_time"
     }
 
     fn area(&self) -> Area {
@@ -109,23 +116,27 @@ impl Tool<User> for AlwaysInConflict {
     }
 
     fn description(&self, _: &User) -> String {
-        "Meets a conflict.".to_owned()
+        "Fails.".to_owned()
     }
 
     fn input_schema(&self) -> Map<String, Value> {
-        common::no_arguments()
+        schema::<Failure>()
     }
 
-    fn call<'a>(&'a self, _: &'a User, _: Value, _: &'a McpRequest) -> Called<'a> {
+    fn call<'a>(&'a self, _: &'a User, arguments: Value, _: &'a McpRequest) -> Called<'a> {
         Box::pin(async move {
-            RUNS_IN_CONFLICT.fetch_add(1, Ordering::SeqCst);
-            let conflict = match db::default_connection()?.driver() {
-                Driver::Postgres => {
+            RUNS.fetch_add(1, Ordering::SeqCst);
+            let Failure { failure } = serde_json::from_value(arguments)?;
+            let statement = match (failure.as_str(), db::default_connection()?.driver()) {
+                ("conflict", Driver::Postgres) => {
                     "DO $$ BEGIN RAISE EXCEPTION 'could not serialize access' USING ERRCODE = '40001'; END $$"
                 }
-                _ => "CALL meet_a_deadlock()",
+                ("conflict", _) => "CALL meet_a_deadlock()",
+                ("lock wait", _) => "CALL wait_for_a_lock_in_vain()",
+                ("changed row", _) => "CALL find_a_row_changed()",
+                _ => "SELECT * FROM no_such_table",
             };
-            run(conflict).await?;
+            run(statement).await?;
 
             Ok(json!({}))
         })
@@ -144,7 +155,7 @@ fn on_the_test_database() -> Application {
     common::configure_with_tools(
         |provider| provider,
         common::api_tokens(),
-        || vec![Arc::new(ChangeTwoNotes), Arc::new(AlwaysInConflict)],
+        || vec![Arc::new(ChangeTwoNotes), Arc::new(FailsEveryTime)],
     )
     .with_env("DATABASE_URL", database_url_named(&url, &test_database()))
     .with_env("CACHE_STORE", "memory")
@@ -165,7 +176,7 @@ async fn calls_that_hold_each_other_up_run_again_until_done_or_told_to_try_again
     drop_the_test_database(driver).await?;
     let Answered {
         changed,
-        in_conflict,
+        failed,
         outcomes,
     } = answered?;
 
@@ -176,16 +187,21 @@ async fn calls_that_hold_each_other_up_run_again_until_done_or_told_to_try_again
         "on {driver:?}: {changed:#?}"
     );
 
-    // A call that meets a conflict on every attempt runs three times, and then its client is asked to try again.
-    let mut done = vec![Outcome::Done; 20];
-    if let Some((answer, runs)) = in_conflict {
-        assert_eq!(runs, 3);
-        assert_eq!(
-            answer,
-            "[mcp-access.conflict] Others changed the same data at the same time. Nothing was changed; try again."
-        );
-        done.push(Outcome::Failed);
+    // A call that meets a conflict on every attempt runs three times, and then its client is asked to try again; one
+    // that fails for another reason runs once.
+    for (failure, answer, runs) in &failed {
+        let (expected, times) = if failure == "missing table" {
+            ("[mcp-access.failed] Something went wrong.", 1)
+        } else {
+            (
+                "[mcp-access.conflict] Others changed the same data at the same time. Nothing was changed; try again.",
+                3,
+            )
+        };
+        assert_eq!((answer.as_str(), *runs), (expected, times), "{failure} on {driver:?}");
     }
+    let mut done = vec![Outcome::Done; 20];
+    done.extend(failed.iter().map(|_| Outcome::Failed));
     assert_eq!(outcomes, done);
 
     Ok(())
@@ -195,9 +211,9 @@ async fn calls_that_hold_each_other_up_run_again_until_done_or_told_to_try_again
 struct Answered {
     /// The answers to ten rounds of two calls at once that change the same two notes in opposite order.
     changed: Vec<String>,
-    /// The answer to a call that meets a conflict every time, and how often its tool ran. None on SQLite, which has
-    /// no statement that fails with one.
-    in_conflict: Option<(String, usize)>,
+    /// Each failure a call met every time, its answer and how often its tool ran. Only `missing table` on SQLite,
+    /// which has no statement that fails with a conflict.
+    failed: Vec<(String, String, usize)>,
     /// The outcomes in the log, in their order.
     outcomes: Vec<Outcome>,
 }
@@ -232,14 +248,21 @@ async fn call_at_once(app: &Application, driver: Driver) -> laravel::Result<Answ
         );
     }
 
-    let in_conflict = match driver {
-        Driver::Postgres => Some(meet_a_conflict_every_time(app).await?),
+    let failures: &[&str] = match driver {
+        Driver::Postgres => &["conflict", "missing table"],
         Driver::MySql | Driver::MariaDb => {
             run("CREATE PROCEDURE meet_a_deadlock() SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213").await?;
-            Some(meet_a_conflict_every_time(app).await?)
+            run("CREATE PROCEDURE wait_for_a_lock_in_vain() SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1205").await?;
+            run("CREATE PROCEDURE find_a_row_changed() SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1020").await?;
+            &["conflict", "lock wait", "changed row", "missing table"]
         }
-        Driver::Sqlite => None,
+        Driver::Sqlite => &["missing table"],
     };
+    let mut failed = Vec::new();
+    for failure in failures {
+        let (answer, runs) = fail_every_time(app, failure).await?;
+        failed.push(((*failure).to_owned(), answer, runs));
+    }
 
     let outcomes = McpAction::query()
         .order_by(McpAction::id.asc())
@@ -251,20 +274,21 @@ async fn call_at_once(app: &Application, driver: Driver) -> laravel::Result<Answ
 
     Ok(Answered {
         changed,
-        in_conflict,
+        failed,
         outcomes,
     })
 }
 
-/// One call of the tool that meets a conflict every time: what the client got, and how often the tool ran.
-async fn meet_a_conflict_every_time(app: &Application) -> laravel::Result<(String, usize)> {
+/// One call of the tool that fails with `failure` every time: what the client got, and how often the tool ran.
+async fn fail_every_time(app: &Application, failure: &str) -> laravel::Result<(String, usize)> {
     let token = User::named("Bob")
         .await?
         .token(&[Area::Notes], Access::ReadWrite)
         .await?;
-    let answer = call(app, &token, "notes_always_in_conflict", json!({})).await;
+    RUNS.store(0, Ordering::SeqCst);
+    let answer = call(app, &token, "notes_fail_every_time", json!({ "failure": failure })).await;
 
-    Ok((answer, RUNS_IN_CONFLICT.load(Ordering::SeqCst)))
+    Ok((answer, RUNS.load(Ordering::SeqCst)))
 }
 
 /// What the client gets for calling `tool`: the tool's answer or the error's text.

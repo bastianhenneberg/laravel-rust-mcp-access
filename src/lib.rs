@@ -140,6 +140,11 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
     /// server writes its issuer. Every other host, the loopback ones included, finds `APP_URL`'s. Give the
     /// authorization server the same hosts to trust as this provider, and [`resource`] to bind its tokens to: under a
     /// host only one of them trusts, a client finds no token that works.
+    ///
+    /// Under `*`, every host a request names, the loopback ones included, is an issuer, and the endpoint a resource of
+    /// its own there. Name `*` only when something before the server has turned every other host away, as
+    /// laravel-rust-multi-tenant does with a host no tenant has. Otherwise anyone who sends another `Host` has the
+    /// server describe itself as that host, an attack on the `Host` header.
     #[must_use]
     pub fn authorized_here(mut self) -> Self {
         self.authorization_server = resource::AuthorizationServer::Here;

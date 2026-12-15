@@ -221,9 +221,17 @@ impl SecretFields {
         }
     }
 
+    /// Whether the field `name` is a secret: by the shared list and the application's, or as one of the tool's own
+    /// arguments, by its whole name read as the shared list reads names, in any case and with `-` and `.` as `_`.
     fn hide(&self, name: &str) -> bool {
-        self.names.is_secret(name) || self.arguments.contains(&name)
+        self.names.is_secret(name) || self.arguments.iter().any(|argument| same_name(argument, name))
     }
+}
+
+fn same_name(one: &str, other: &str) -> bool {
+    let read = |name: &str| name.to_lowercase().replace(['-', '.'], "_");
+
+    read(one) == read(other)
 }
 
 /// The longest text kept as it is, in characters.
@@ -237,15 +245,18 @@ const LARGEST_ENTRY: usize = 4 * 1024;
 /// the schema marks `writeOnly`, long texts shortened, and anything still larger than [`LARGEST_ENTRY`] is replaced by
 /// a note of its size, so a client can't fill the log.
 pub(crate) fn loggable(schema: &serde_json::Map<String, Value>, arguments: &Value, secrets: &SecretFields) -> Value {
-    let declared = schema.get("properties").and_then(Value::as_object);
+    let root = Value::Object(schema.clone());
+    let schema = Schema { root: &root };
+    let declared = root.get("properties").and_then(Value::as_object);
     let kept: serde_json::Map<String, Value> = arguments
         .as_object()
         .into_iter()
         .flatten()
-        .filter_map(|(name, value)| Some((name, value, declared?.get(name)?)))
-        .map(|(name, value, field)| {
-            let secret = secrets.hide(name) || is_write_only(field);
-            (name.clone(), shortened(value, secret, secrets))
+        .filter(|(name, _)| declared.is_some_and(|declared| declared.contains_key(*name)))
+        .map(|(name, value)| {
+            let field = schema.property(&[&root], name);
+            let secret = secrets.hide(name) || schema.is_write_only(&field);
+            (name.clone(), shortened(value, secret, secrets, &schema, &field))
         })
         .collect();
     let kept = Value::Object(kept);
@@ -258,29 +269,121 @@ pub(crate) fn loggable(schema: &serde_json::Map<String, Value>, arguments: &Valu
     kept
 }
 
-/// Whether the schema of a field marks it `writeOnly`, such as a password a client sends and never reads (JSON
-/// Schema Validation §9.4).
-fn is_write_only(field: &Value) -> bool {
-    field.get("writeOnly").and_then(Value::as_bool) == Some(true)
+/// A tool's input schema, read along the arguments: which schemas a value at some depth may follow, whatever the
+/// schema nests, combines (`anyOf`, `oneOf`, `allOf`) or refers to (`$ref`) on the way.
+struct Schema<'a> {
+    root: &'a Value,
+}
+
+impl<'a> Schema<'a> {
+    /// How deep `$ref` and the combinations are followed: a recursive type refers to itself.
+    const DEEPEST: usize = 16;
+
+    /// The schemas of the field `name` of a value that follows `schemas`: the one `properties` names it with, else
+    /// `additionalProperties`, as for the values of a map. Each of `patternProperties` counts for every name, as its
+    /// pattern isn't matched here: a `writeOnly` there hides more fields, never fewer.
+    fn property(&self, schemas: &[&'a Value], name: &str) -> Vec<&'a Value> {
+        self.branches(schemas)
+            .into_iter()
+            .flat_map(|schema| {
+                let named = schema.get("properties").and_then(|properties| properties.get(name));
+                let other = named.is_none().then(|| schema.get("additionalProperties")).flatten();
+                let patterned = schema
+                    .get("patternProperties")
+                    .and_then(Value::as_object)
+                    .into_iter()
+                    .flat_map(|patterns| patterns.values());
+                named
+                    .into_iter()
+                    .chain(other.filter(|other| other.is_object()))
+                    .chain(patterned)
+            })
+            .collect()
+    }
+
+    /// The schemas of the items of a list that follows `schemas`.
+    fn items(&self, schemas: &[&'a Value]) -> Vec<&'a Value> {
+        self.branches(schemas)
+            .into_iter()
+            .flat_map(|schema| {
+                let items = schema.get("items").into_iter().filter(|items| items.is_object());
+                let tuple = schema
+                    .get("prefixItems")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten();
+                items.chain(tuple)
+            })
+            .collect()
+    }
+
+    /// Whether one of `schemas` marks its value `writeOnly`, such as a password a client sends and never reads (JSON
+    /// Schema Validation §9.4).
+    fn is_write_only(&self, schemas: &[&'a Value]) -> bool {
+        self.branches(schemas)
+            .into_iter()
+            .any(|schema| schema.get("writeOnly").and_then(Value::as_bool) == Some(true))
+    }
+
+    /// `schemas`, with the schemas they refer to and combine.
+    fn branches(&self, schemas: &[&'a Value]) -> Vec<&'a Value> {
+        let mut found = Vec::new();
+        for schema in schemas {
+            self.gather(schema, Self::DEEPEST, &mut found);
+        }
+
+        found
+    }
+
+    fn gather(&self, schema: &'a Value, depth: usize, found: &mut Vec<&'a Value>) {
+        if depth == 0 {
+            return;
+        }
+        found.push(schema);
+        if let Some(referred) = schema
+            .get("$ref")
+            .and_then(Value::as_str)
+            .and_then(|reference| self.referred(reference))
+        {
+            self.gather(referred, depth - 1, found);
+        }
+        for combined in ["anyOf", "oneOf", "allOf"] {
+            for branch in schema.get(combined).and_then(Value::as_array).into_iter().flatten() {
+                self.gather(branch, depth - 1, found);
+            }
+        }
+    }
+
+    /// The schema `reference` points to within the tool's schema, such as `#/$defs/Account`.
+    fn referred(&self, reference: &str) -> Option<&'a Value> {
+        self.root.pointer(reference.strip_prefix('#')?)
+    }
 }
 
 // Within a secret, only `true`, `false` and `null` stay: a switch such as `password_reset` is never secret itself, and
 // the log should still tell whether it went on or off.
-fn shortened(value: &Value, secret: bool, secrets: &SecretFields) -> Value {
+fn shortened(value: &Value, secret: bool, secrets: &SecretFields, schema: &Schema<'_>, follows: &[&Value]) -> Value {
     match value {
         Value::String(_) | Value::Number(_) if secret => Value::String(REMOVED.to_owned()),
         Value::Object(fields) => Value::Object(
             fields
                 .iter()
                 .map(|(name, value)| {
-                    (
-                        without_nul(name),
-                        shortened(value, secret || secrets.hide(name), secrets),
-                    )
+                    let field = schema.property(follows, name);
+                    let secret = secret || secrets.hide(name) || schema.is_write_only(&field);
+                    (without_nul(name), shortened(value, secret, secrets, schema, &field))
                 })
                 .collect(),
         ),
-        Value::Array(items) => Value::Array(items.iter().map(|item| shortened(item, secret, secrets)).collect()),
+        Value::Array(items) => {
+            let item = schema.items(follows);
+            Value::Array(
+                items
+                    .iter()
+                    .map(|value| shortened(value, secret, secrets, schema, &item))
+                    .collect(),
+            )
+        }
         Value::String(text) if text.chars().count() > LONGEST_TEXT => {
             let kept: String = text.chars().take(LONGEST_TEXT).collect();
             let more = text.chars().count() - LONGEST_TEXT;
@@ -478,6 +581,95 @@ mod tests {
                 "account": "[removed]", "accounts_count": 2, "reminder": "[removed]", "label": "Home",
                 "note": { "account": "[removed]" },
             })
+        );
+    }
+
+    #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+    struct Transfer {
+        to: Account,
+        from: Option<Account>,
+        copies: Vec<Account>,
+        by_name: std::collections::BTreeMap<String, Account>,
+    }
+
+    #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+    struct Account {
+        holder: String,
+        #[expect(dead_code, reason = "only its schema counts, which marks it writeOnly")]
+        #[serde(default, skip_serializing)]
+        reminder: Option<String>,
+    }
+
+    #[test]
+    fn a_write_only_field_vanishes_at_any_depth_of_the_arguments() {
+        let account = json!({ "holder": "Ada", "reminder": "Call Bob" });
+        let logged = loggable(
+            &crate::schema::<Transfer>(),
+            &json!({ "to": account, "from": account, "copies": [account, account], "by_name": { "main": account } }),
+            &SecretFields::default(),
+        );
+
+        let account = json!({ "holder": "Ada", "reminder": "[removed]" });
+        assert_eq!(
+            logged,
+            json!({ "to": account, "from": account, "copies": [account, account], "by_name": { "main": account } })
+        );
+    }
+
+    #[test]
+    fn a_write_only_field_vanishes_behind_a_reference() {
+        let schema = json!({
+            "properties": {
+                "to": { "$ref": "#/$defs/Account" },
+                "via": { "anyOf": [{ "$ref": "#/$defs/Account" }, { "type": "null" }] },
+                "tagged": { "patternProperties": { "^x-": { "$ref": "#/$defs/Account" } } },
+            },
+            "$defs": { "Account": { "properties": { "holder": {}, "reminder": { "writeOnly": true }, "next": { "$ref": "#/$defs/Account" } } } },
+        })
+        .as_object()
+        .cloned()
+        .unwrap();
+
+        let logged = loggable(
+            &schema,
+            &json!({
+                "to": { "holder": "Ada", "reminder": "Call Bob", "next": { "holder": "Bob", "reminder": "Call Ada" } },
+                "via": { "holder": "Cy", "reminder": "Call Dee" },
+                "tagged": { "x-home": { "holder": "Eve", "reminder": "Call Fay" } },
+            }),
+            &SecretFields::default(),
+        );
+
+        assert_eq!(
+            logged,
+            json!({
+                "to": { "holder": "Ada", "reminder": "[removed]", "next": { "holder": "Bob", "reminder": "[removed]" } },
+                "via": { "holder": "Cy", "reminder": "[removed]" },
+                "tagged": { "x-home": { "holder": "Eve", "reminder": "[removed]" } },
+            })
+        );
+    }
+
+    #[test]
+    fn a_tools_own_secret_argument_is_read_as_the_shared_list_reads_names() {
+        let schema = json!({ "properties": { "note": {} } }).as_object().cloned().unwrap();
+        let secrets = SecretFields::default().and_arguments(&["bank_account"]);
+
+        let logged = loggable(
+            &schema,
+            &json!({ "note": {
+                "bank_account": "DE02", "BANK_ACCOUNT": "DE03", "Bank-Account": "DE04", "bank.account": "DE05",
+                "bank_accounts": "two",
+            } }),
+            &secrets,
+        );
+
+        assert_eq!(
+            logged,
+            json!({ "note": {
+                "bank_account": "[removed]", "BANK_ACCOUNT": "[removed]", "Bank-Account": "[removed]",
+                "bank.account": "[removed]", "bank_accounts": "two",
+            } })
         );
     }
 

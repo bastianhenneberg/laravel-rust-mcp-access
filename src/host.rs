@@ -74,7 +74,7 @@ impl TrustedHosts {
     /// the one it binds tokens to: `app_url` without a trailing slash, unless the request names another host trusted
     /// here. Then `app_url`'s scheme and that host, in lower case and without the dot that may end it, with the port
     /// the request named unless it is the scheme's own. The loopback hosts, which every request may name, are no
-    /// issuer of their own.
+    /// issuer of their own, unless the list is `*`: under it, every host a request names is one.
     pub(crate) fn issuer(&self, app_url: &str, requested: &str) -> String {
         let own = app_url.trim_end_matches('/').to_owned();
         let (Ok(app), Ok(requested)) = (app_url.parse::<Uri>(), requested.parse::<Uri>()) else {

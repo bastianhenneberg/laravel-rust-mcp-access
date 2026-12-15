@@ -978,6 +978,9 @@ async fn a_refusal_tells_its_reason_and_nothing_a_developer_added(app: Applicati
         ("only the author", "Only the author may change this."),
         ("denied", "Notes are read-only on Sundays."),
         ("with context", "Only the author may change this."),
+        ("wrapped", "You may not export this."),
+        ("of its own status", "Exports are closed for this account."),
+        ("behind anyhow", "Exports are closed for this account."),
         ("denied, no reason", "[mcp-access.forbidden] You may not do that."),
         ("forbidden", "[mcp-access.forbidden] You may not do that."),
         ("boom", "[mcp-access.failed] Something went wrong."),
@@ -985,11 +988,16 @@ async fn a_refusal_tells_its_reason_and_nothing_a_developer_added(app: Applicati
         let refused = call(&app, &token, "notes_add", json!({ "body": body })).await;
         assert_eq!(refused.pointer("/result/isError"), Some(&json!(true)), "{body}");
         assert_eq!(refused.pointer("/result/content/0/text"), Some(&json!(text)), "{body}");
+        assert!(!refused.to_string().contains("10.0.0.5"), "{body}: {refused}");
+        assert!(!refused.to_string().contains("/srv/app"), "{body}: {refused}");
     }
     let outcomes = McpAction::query().order_by(McpAction::id.asc()).get().await?;
     assert_eq!(
         outcomes.iter().map(|action| action.outcome).collect::<Vec<_>>(),
         [
+            Outcome::Denied,
+            Outcome::Denied,
+            Outcome::Denied,
             Outcome::Denied,
             Outcome::Denied,
             Outcome::Denied,
