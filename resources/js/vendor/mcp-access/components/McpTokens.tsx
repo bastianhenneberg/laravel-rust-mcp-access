@@ -1,5 +1,5 @@
 import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 
 import { useTranslation } from '../i18n';
 import { Badge } from '@/components/ui/badge';
@@ -306,6 +306,19 @@ function CreateDialog({ mcp, open, onClose }: { mcp: McpSection; open: boolean; 
         areas: mcp.areas.filter(({ preselected, closed }) => preselected && !closed).map(({ name }) => name),
         current_password: '',
     });
+    const [refusals, setRefusals] = useState(0);
+
+    // On a low window the fields scroll, and what a refusal says, such as the limit of new tokens under the name,
+    // may stand far above the button that was clicked: the first message comes into view.
+    useEffect(() => {
+        if (refusals > 0) {
+            document
+                .getElementById('mcp_token_name')
+                ?.closest('form')
+                ?.querySelector('[role="alert"]')
+                ?.scrollIntoView({ block: 'nearest' });
+        }
+    }, [refusals]);
 
     function close() {
         form.reset();
@@ -331,7 +344,10 @@ function CreateDialog({ mcp, open, onClose }: { mcp: McpSection; open: boolean; 
                 form.post(mcp.action, {
                     preserveScroll: true,
                     onSuccess: close,
-                    onError: () => form.reset('current_password'),
+                    onError: () => {
+                        form.reset('current_password');
+                        setRefusals((count) => count + 1);
+                    },
                 })
             }
         >

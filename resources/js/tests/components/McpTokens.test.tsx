@@ -162,6 +162,31 @@ describe.each(['de', 'en'])('MCP tokens (%s)', (locale) => {
         );
     });
 
+    it('brings what a refusal says into view, however far above the button it stands', async () => {
+        const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => undefined);
+        const limit = 'Too many new tokens. Try again in 5 minutes.';
+        const refuse: typeof router.post = (_url, _data, options) => options?.onError?.({ name: limit });
+        post.mockImplementationOnce(refuse).mockImplementationOnce(refuse);
+        const user = renderSection();
+
+        await user.click(screen.getByRole('button', { name: t('new') }));
+        const dialog = screen.getByRole('dialog', { name: t('create_title') });
+        await user.type(within(dialog).getByLabelText(t('name')), 'Laptop');
+        await user.type(within(dialog).getByLabelText(t('password')), 'geheim');
+        await user.click(within(dialog).getByRole('button', { name: t('create') }));
+
+        const message = within(dialog).getByText(limit);
+        expect(scrolled).toHaveBeenCalledTimes(1);
+        expect(scrolled.mock.contexts[0]).toBe(message);
+        expect((within(dialog).getByLabelText(t('password')) as HTMLInputElement).value).toBe('');
+
+        // Refused again for the same reason, it comes into view again.
+        await user.type(within(dialog).getByLabelText(t('password')), 'geheim');
+        await user.click(within(dialog).getByRole('button', { name: t('create') }));
+        expect(scrolled).toHaveBeenCalledTimes(2);
+        scrolled.mockRestore();
+    });
+
     it('scrolls the fields of a dialog taller than the window and keeps its buttons in sight', async () => {
         const user = renderSection();
 
