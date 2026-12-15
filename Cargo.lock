@@ -2135,6 +2135,7 @@ dependencies = [
  "base64 0.23.1",
  "laravel-rust",
  "laravel-rust-api-tokens",
+ "laravel-rust-oauth",
  "laravel-rust-support",
  "laravel-rust-wayfinder",
  "rmcp",
@@ -2187,6 +2188,26 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "laravel-rust-oauth"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1a3bf5b20db8bc1494dd2e5065591afc130ba7ee2099e58af78ffb1cae540509"
+dependencies = [
+ "base64 0.23.1",
+ "form_urlencoded",
+ "futures-core",
+ "laravel-rust",
+ "laravel-rust-api-tokens",
+ "laravel-rust-support",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

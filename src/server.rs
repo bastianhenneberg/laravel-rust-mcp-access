@@ -68,15 +68,16 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
     }
 
     let server = laravel::resolve::<AuthorizationServer>().await?;
+    let base = server.base(&*laravel::resolve::<TrustedHosts>().await?);
     let Authentication {
         token, holder: user, ..
-    } = match authenticate_for::<U>(&request, &resource::resource()).await {
+    } = match authenticate_for::<U>(&request, &resource::resource(&base)).await {
         Ok(Ok(authenticated)) => authenticated,
-        Ok(Err(rejection)) => return Err(challenge::<U::Area>(rejection, &server)),
+        Ok(Err(rejection)) => return Err(challenge::<U::Area>(rejection, &server, &base)),
         Err(error) => return over_a_limit(&error, &id).ok_or(error),
     };
     if !user.may_use_mcp().await? {
-        return Err(challenge::<U::Area>(Rejection::Invalid, &server));
+        return Err(challenge::<U::Area>(Rejection::Invalid, &server, &base));
     }
     if let Err(limited) = rate_limit::attempt(&format!("mcp:{}", Holder::of(&user)?), Limit::per_minute(50)).await? {
         let answer = async { throttled(&limited, &id, |notice| user.translate(notice)) };
@@ -100,11 +101,14 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
             .and_then(Value::as_str),
         Some("tools/list" | "tools/call")
     );
-    let may_step_up =
-        offers_tools && !token.can(WRITE) && resource::may_step_up(&token, &server) && user.may_grant(&WRITE).await?;
+    let may_step_up = offers_tools
+        && !token.can(WRITE)
+        && resource::may_step_up(&token, &server, &base)
+        && user.may_grant(&WRITE).await?;
 
     let session = Session {
         may_step_up,
+        base,
         user,
         reached,
         switched_off,
@@ -192,6 +196,8 @@ struct Session<U: McpHolder + 'static> {
     /// Whether the token only reads but its client may sign in again to write, so the tools that write are offered
     /// and calling one asks for [`WRITE`].
     may_step_up: bool,
+    /// Where the endpoint is for this request, as [`AuthorizationServer::base`] says.
+    base: String,
     /// The tools that aren't there right now, by name.
     switched_off: Vec<&'static str>,
     settings: McpSettings,
@@ -253,7 +259,7 @@ impl<U: McpHolder + 'static> Session<U> {
                 &id,
                 &ErrorData::new(ErrorCode(REFUSED), self.user.translate(Notice::NeedsWrite), None),
             )
-            .with_header(WWW_AUTHENTICATE, insufficient_scope(self.request.token())),
+            .with_header(WWW_AUTHENTICATE, insufficient_scope(self.request.token(), &self.base)),
             Err(Unanswered::Error(data)) if stateless && data.code == ErrorCode::METHOD_NOT_FOUND => {
                 error(StatusCode::NOT_FOUND, &id, &data)
             }

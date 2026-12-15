@@ -122,13 +122,27 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
     ///
     /// The endpoint then publishes its metadata at `/.well-known/oauth-protected-resource/mcp` (RFC 9728), and a
     /// request without a working token is told where it is, and which scopes to ask for, in `WWW-Authenticate`. The
-    /// server issues tokens of `laravel-rust-api-tokens` bound to [`resource`], which work here and nowhere else;
-    /// the tokens holders issue themselves keep working. A client signs in to read, and is asked for [`WRITE`] by a
-    /// `403` with `error="insufficient_scope"` when it calls a tool that writes (RFC 6750 §3.1), where its holder may
-    /// give it.
+    /// server issues tokens of `laravel-rust-api-tokens` bound to [`resource`] of `APP_URL`, which work here and
+    /// nowhere else, whatever host a request names; the tokens holders issue themselves keep working. A client signs
+    /// in to read, and is asked for [`WRITE`] by a `403` with `error="insufficient_scope"` when it calls a tool that
+    /// writes (RFC 6750 §3.1), where its holder may give it.
     #[must_use]
     pub fn authorized_by(mut self, issuer: impl Into<String>) -> Self {
-        self.authorization_server = resource::AuthorizationServer(Some(issuer.into()));
+        self.authorization_server = resource::AuthorizationServer::At(issuer.into());
+        self
+    }
+
+    /// As [`authorized_by`](Self::authorized_by), with the application's own authorization server, such as
+    /// laravel-rust-oauth's, which is an issuer of its own under `APP_URL` and under each host the application trusts.
+    ///
+    /// A request to a host trusted here through [`trust_hosts`](Self::trust_hosts) finds the endpoint as a resource of
+    /// that host: its metadata, its challenge and the tokens it takes name the host, written as the authorization
+    /// server writes its issuer. Every other host, the loopback ones included, finds `APP_URL`'s. Give the
+    /// authorization server the same hosts to trust as this provider, and [`resource`] to bind its tokens to: under a
+    /// host only one of them trusts, a client finds no token that works.
+    #[must_use]
+    pub fn authorized_here(mut self) -> Self {
+        self.authorization_server = resource::AuthorizationServer::Here;
         self
     }
 

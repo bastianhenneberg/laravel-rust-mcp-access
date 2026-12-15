@@ -68,6 +68,53 @@ impl TrustedHosts {
 
         if admitted { Ok(()) } else { Err(Refused::Host(named)) }
     }
+
+    /// The issuer an authorization server in this application is for a request to `requested`, a URL of the
+    /// application as the request named it, written as laravel-rust-oauth writes it, so that the resource here is
+    /// the one it binds tokens to: `app_url` without a trailing slash, unless the request names another host trusted
+    /// here. Then `app_url`'s scheme and that host, in lower case and without the dot that may end it, with the port
+    /// the request named unless it is the scheme's own. The loopback hosts, which every request may name, are no
+    /// issuer of their own.
+    pub(crate) fn issuer(&self, app_url: &str, requested: &str) -> String {
+        let own = app_url.trim_end_matches('/').to_owned();
+        let (Ok(app), Ok(requested)) = (app_url.parse::<Uri>(), requested.parse::<Uri>()) else {
+            return own;
+        };
+        let (Some(scheme), Some(host)) = (app.scheme_str(), requested.host().map(lower_without_dot)) else {
+            return own;
+        };
+        let trusted = match self {
+            Self::Any => true,
+            Self::Only(trusted) => trusted.iter().any(|trusted| covers(trusted, &bare(&host))),
+        };
+        if app
+            .host()
+            .map(lower_without_dot)
+            .is_none_or(|app_host| app_host == host)
+            || !trusted
+        {
+            return own;
+        }
+
+        match requested.port_u16() {
+            Some(port) if Some(port) != default_port(scheme) => format!("{scheme}://{host}:{port}"),
+            _ => format!("{scheme}://{host}"),
+        }
+    }
+}
+
+fn default_port(scheme: &str) -> Option<u16> {
+    match scheme {
+        "https" => Some(443),
+        "http" => Some(80),
+        _ => None,
+    }
+}
+
+/// `host` in lower case and without the one dot that may end it, an IPv6 address still in its brackets: as it is
+/// written in an issuer.
+fn lower_without_dot(host: &str) -> String {
+    host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase()
 }
 
 /// The host a request names, without its port and in lower case, where the framework finds it too: the one a trusted
@@ -246,6 +293,51 @@ mod tests {
         ] {
             assert!(!admitted(&trusted, &host(&[refused])), "{refused:?}");
         }
+    }
+
+    #[test]
+    fn an_issuer_is_app_urls_unless_a_request_names_a_host_trusted_here() {
+        let tenants = TrustedHosts::new(["*.tenants.example", "Shop.Example:8443"]);
+        let app_url = "https://app.example/";
+
+        for (requested, issuer) in [
+            ("https://a.tenants.example/", "https://a.tenants.example"),
+            ("https://A.Tenants.Example./", "https://a.tenants.example"),
+            ("http://a.tenants.example/", "https://a.tenants.example"),
+            ("https://a.tenants.example:443/", "https://a.tenants.example"),
+            ("https://a.tenants.example:8443/", "https://a.tenants.example:8443"),
+            ("https://shop.example/", "https://shop.example"),
+            ("https://app.example/", "https://app.example"),
+            ("https://APP.example./", "https://app.example"),
+            ("https://tenants.example/", "https://app.example"),
+            ("https://eviltenants.example/", "https://app.example"),
+            ("https://.tenants.example/", "https://app.example"),
+            ("https://a.tenants.example.evil.example/", "https://app.example"),
+            ("http://localhost:8000/", "https://app.example"),
+            ("https://[::1]/", "https://app.example"),
+        ] {
+            assert_eq!(tenants.issuer(app_url, requested), issuer, "{requested}");
+        }
+
+        for requested in ["https://a.tenants.example/", "http://elsewhere.example:8080/"] {
+            assert_eq!(
+                TrustedHosts::default().issuer(app_url, requested),
+                "https://app.example"
+            );
+        }
+        assert_eq!(
+            TrustedHosts::new(["*"]).issuer(app_url, "https://[::2]:8443/"),
+            "https://[::2]:8443"
+        );
+        assert_eq!(
+            TrustedHosts::new(["*"]).issuer(app_url, "https://app.example:8443/"),
+            "https://app.example",
+            "APP_URL's host on another port"
+        );
+        assert_eq!(
+            TrustedHosts::new(["*"]).issuer("http://localhost:8000", "http://LOCALHOST:8000/"),
+            "http://localhost:8000"
+        );
     }
 
     #[test]

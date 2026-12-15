@@ -7,32 +7,60 @@ use laravel::prelude::*;
 use laravel_rust_api_tokens::{Ability, ApiToken, Rejection, UNAUTHENTICATED};
 use serde::Serialize;
 
+use crate::host::TrustedHosts;
 use crate::{McpArea, WRITE};
 
-/// The authorization server the application names through
-/// [`authorized_by`](crate::McpAccessServiceProvider::authorized_by), if any.
+/// The authorization server the application names, through
+/// [`authorized_by`](crate::McpAccessServiceProvider::authorized_by) or
+/// [`authorized_here`](crate::McpAccessServiceProvider::authorized_here), if any.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct AuthorizationServer(pub(crate) Option<String>);
+pub(crate) enum AuthorizationServer {
+    /// None: clients use the tokens their holders issue.
+    #[default]
+    None,
+    /// The one whose issuer is this.
+    At(String),
+    /// The application's own, an issuer of its own under each host it trusts.
+    Here,
+}
 
-/// The endpoint as a resource, the URL a client names when it asks an authorization server for a token
-/// (RFC 8707): tokens bound to it work here and nowhere else.
+impl AuthorizationServer {
+    /// Where the endpoint is for this request: `APP_URL`, unless the authorization server is the application's own
+    /// and the request names a host trusted here. Its resource and metadata are under it.
+    pub(crate) fn base(&self, hosts: &TrustedHosts) -> String {
+        let app_url = laravel::config().section::<App>().url.clone();
+        match self {
+            Self::Here => hosts.issuer(&app_url, &laravel::url::to("/")),
+            Self::None | Self::At(_) => app_url.trim_end_matches('/').to_owned(),
+        }
+    }
+
+    /// The issuer a client gets its tokens from, for the endpoint at `base`.
+    fn issuer(&self, base: &str) -> Option<String> {
+        match self {
+            Self::None => None,
+            Self::At(issuer) => Some(issuer.clone()),
+            Self::Here => Some(base.to_owned()),
+        }
+    }
+}
+
+/// The endpoint as a resource of the authorization server `issuer`: the URL its client names for a token (RFC 8707).
 ///
-/// It is `APP_URL`'s, whatever host a request names, so a
-/// request for another host can't make a token bound to that host count.
+/// Tokens bound to it work here and nowhere else. Give this function to laravel-rust-oauth's provider, which asks it
+/// for each issuer it is.
+///
+/// The endpoint is `issuer`'s `/mcp`: `APP_URL`'s, whatever host a request names, unless the authorization server is
+/// the application's own ([`authorized_here`](crate::McpAccessServiceProvider::authorized_here)); then each host the
+/// application trusts is an issuer of its own, with a resource of its own.
 #[must_use]
-pub fn resource() -> String {
-    at_app_url("/mcp")
+pub fn resource(issuer: &str) -> String {
+    format!("{}/mcp", issuer.trim_end_matches('/'))
 }
 
 /// Where the endpoint's metadata is: RFC 9728 §3.1 puts the resource's path after the well-known name.
-fn metadata_url() -> String {
-    at_app_url("/.well-known/oauth-protected-resource/mcp")
-}
-
-fn at_app_url(path: &str) -> String {
-    let config = laravel::config();
-
-    format!("{}{path}", config.section::<App>().url.trim_end_matches('/'))
+fn metadata_url(base: &str) -> String {
+    format!("{base}/.well-known/oauth-protected-resource/mcp")
 }
 
 /// The scopes a client asks for to begin with: the abilities of the areas ticked for a new token, to read them. An area a
@@ -57,12 +85,16 @@ struct Metadata {
 
 /// `GET /.well-known/oauth-protected-resource/mcp`: who issues tokens for the endpoint and which scopes to ask for, or
 /// `404` when the application names no authorization server.
-pub(crate) async fn metadata<A: McpArea>(server: Inject<AuthorizationServer>) -> laravel::Result<Response> {
-    let Some(issuer) = server.0.clone() else {
+pub(crate) async fn metadata<A: McpArea>(
+    server: Inject<AuthorizationServer>,
+    hosts: Inject<TrustedHosts>,
+) -> laravel::Result<Response> {
+    let base = server.base(&hosts);
+    let Some(issuer) = server.issuer(&base) else {
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
     let metadata = Metadata {
-        resource: resource(),
+        resource: resource(&base),
         authorization_servers: [issuer],
         scopes_supported: first_scopes::<A>().chain([WRITE.name()]).collect(),
         bearer_methods_supported: ["header"],
@@ -75,11 +107,11 @@ pub(crate) async fn metadata<A: McpArea>(server: Inject<AuthorizationServer>) ->
 
 /// The answer to a request the endpoint doesn't let in. With an authorization server, a missing or failing token is
 /// told where to get one (RFC 9728 §5.1) and which scopes to ask for, so a client can start signing in by itself.
-pub(crate) fn challenge<A: McpArea>(rejection: Rejection, server: &AuthorizationServer) -> laravel::Error {
-    if server.0.is_none() {
+pub(crate) fn challenge<A: McpArea>(rejection: Rejection, server: &AuthorizationServer, base: &str) -> laravel::Error {
+    if matches!(server, AuthorizationServer::None) {
         return rejection.into_error();
     }
-    let pointer = pointer(&metadata_url(), &first_scopes::<A>().collect::<Vec<_>>());
+    let pointer = pointer(&metadata_url(base), &first_scopes::<A>().collect::<Vec<_>>());
     let challenge = match rejection {
         Rejection::Missing => format!("Bearer {pointer}"),
         Rejection::Invalid => format!(r#"Bearer error="invalid_token", {pointer}"#),
@@ -102,13 +134,13 @@ fn pointer(metadata_url: &str, scopes: &[&str]) -> String {
 /// Whether `token` may ask for [`WRITE`] when a tool needs it: an authorization server bound it to the endpoint, so its
 /// client can sign in again (MCP authorization, step-up). A token issued on the pages can't, and keeps what it was
 /// given.
-pub(crate) fn may_step_up(token: &ApiToken, server: &AuthorizationServer) -> bool {
-    server.0.is_some() && token.resource.as_deref() == Some(resource().as_str())
+pub(crate) fn may_step_up(token: &ApiToken, server: &AuthorizationServer, base: &str) -> bool {
+    !matches!(server, AuthorizationServer::None) && token.resource.as_deref() == Some(resource(base).as_str())
 }
 
 /// The `WWW-Authenticate` of a tool call that needs [`WRITE`] (RFC 6750 §3.1): the scopes the token has and writing, so
 /// a client that replaces its scopes keeps what it had (MCP authorization, scope challenge).
-pub(crate) fn insufficient_scope(token: &ApiToken) -> String {
+pub(crate) fn insufficient_scope(token: &ApiToken, base: &str) -> String {
     let scopes: Vec<&str> = token
         .abilities
         .0
@@ -121,7 +153,7 @@ pub(crate) fn insufficient_scope(token: &ApiToken) -> String {
     format!(
         r#"Bearer error="insufficient_scope", scope="{}", resource_metadata="{}", error_description="{}""#,
         scopes.join(" "),
-        metadata_url(),
+        metadata_url(base),
         NEEDS_WRITE,
     )
 }
