@@ -1,0 +1,80 @@
+// What the application declares is checked when it boots: an area declared twice stops it with the area's name.
+use std::sync::Arc;
+
+use laravel::testing::prelude::*;
+use laravel_rust_api_tokens::{Ability, HasApiTokens};
+use laravel_rust_mcp_access::{McpAccessServiceProvider, McpArea, McpHolder, Reach, Tool};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Twice {
+    Notes,
+    MoreNotes,
+}
+
+impl McpArea for Twice {
+    const ALL: &'static [Self] = &[Twice::Notes, Twice::MoreNotes];
+
+    fn ability(self) -> Ability {
+        Ability::new("notes", "Notes")
+    }
+}
+
+/// A holder no token ever finds: the boot stops before anyone signs in.
+struct Nobody;
+
+impl HasApiTokens for Nobody {
+    type Key = i64;
+
+    fn find_token_holder(_: &str, _: i64) -> impl Future<Output = laravel::Result<Option<Self>>> + Send {
+        std::future::ready(Ok(None))
+    }
+
+    fn token_holder_id(&self) -> i64 {
+        0
+    }
+
+    fn may_use_tokens(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(false))
+    }
+
+    fn may_grant(&self, _: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(false))
+    }
+}
+
+impl McpHolder for Nobody {
+    type Area = Twice;
+
+    fn holder_name(&self) -> String {
+        String::new()
+    }
+
+    fn may_use_mcp(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(false))
+    }
+
+    fn may_reach(&self, _: Twice, _: Reach<'_>) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(false))
+    }
+}
+
+#[laravel::test]
+async fn an_area_declared_twice_stops_the_boot_with_its_name() -> laravel::Result<()> {
+    let app = Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_providers(|providers| {
+            providers.add(McpAccessServiceProvider::<Nobody>::new(
+                Vec::<Arc<dyn Tool<Nobody>>>::new(),
+            ));
+        })
+        .create();
+
+    let failed = app.boot().await.unwrap_err();
+
+    assert!(
+        format!("{failed:#}").contains("The MCP area `notes` is declared twice."),
+        "{failed:#}"
+    );
+
+    Ok(())
+}
