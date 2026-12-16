@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Documentation
+
+- The README shows only the code of its examples, without the lines starting with `#` that only the doctests need:
+  `docs/readme-examples.md` has each example with what it needs around it, the doctests compile it, and
+  `tests/readme.rs` keeps both READMEs showing the same code. The crate ships the file, so its doctests compile from
+  the published crate too.
+
 ## 0.10.1 – 2026-12-16
 
 Needs rmcp 3.13 or newer, which refuses a tool call whose `arguments` are `null`.

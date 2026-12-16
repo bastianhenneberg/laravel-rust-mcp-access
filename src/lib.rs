@@ -320,11 +320,8 @@ pub fn settings_routes(route: &mut Router) {
         });
 }
 
-// The READMEs' examples show the pages too, so they compile with `ui` on, as CI's test with every feature does.
+// The README's examples need an application, so they compile without running, and show the pages too, so they
+// compile with `ui` on, as CI's test with every feature does.
+#[doc = include_str!("../docs/readme-examples.md")]
 #[cfg(all(doctest, feature = "ui"))]
-#[doc = include_str!("../README.md")]
-struct ReadmeDoctests;
-
-#[cfg(all(doctest, feature = "ui"))]
-#[doc = include_str!("../README.de.md")]
-struct ReadmeDoctestsGerman;
+struct ReadmeExamples;
