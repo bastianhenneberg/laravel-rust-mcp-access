@@ -57,7 +57,7 @@ pub enum Access {
 ///
 /// Each area is an API token [`Ability`]: a token reaches an area while it has the area's ability, and its holder may
 /// still [reach](McpHolder::may_reach) the area and [grant](HasApiTokens::may_grant) the ability. Declare the abilities
-/// as `const`s, so a misspelt name stops the build, and hand them to the API tokens' provider with
+/// as `const`s, so a misspelled name stops the build, and hand them to the API tokens' provider with
 /// [`abilities`](crate::abilities). The ability's name is stored with each token and its label shown on the pages; one
 /// that is [preselected](Ability::preselected) is ticked for a new token.
 pub trait McpArea: Copy + Eq + fmt::Debug + Send + Sync + 'static {

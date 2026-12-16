@@ -63,7 +63,7 @@ npx shadcn@latest add badge button checkbox dialog field input label radio-group
 
 ## 2. Register the provider
 
-Declare the areas a token may be limited to as an enum, in the order your pages show them. Each area is an API token ability, so a misspelt name stops the build:
+Declare the areas a token may be limited to as an enum, in the order your pages show them. Each area is an API token ability, so a misspelled name stops the build:
 
 ```rust,no_run
 # use laravel::Application;
