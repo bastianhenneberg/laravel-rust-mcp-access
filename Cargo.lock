@@ -2130,7 +2130,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-mcp-access"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3098,9 +3098,9 @@ dependencies = [
 
 [[package]]
 name = "rmcp"
-version = "3.12.1"
+version = "3.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd5a841e76c67fd1268613d8117baaf6b021019b07bc152b2dca77865865fc2d"
+checksum = "1bc956cc52c2f4e749a22e0f8f88749ced0622a9743ea897dedc1ecf182c5036"
 dependencies = [
  "futures",
  "indexmap",
@@ -3110,7 +3110,6 @@ dependencies = [
  "pin-project-lite",
  "serde",
  "serde_json",
- "sha2 0.11.3",
  "thiserror",
  "tokio",
  "tokio-util",

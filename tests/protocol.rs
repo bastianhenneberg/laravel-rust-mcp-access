@@ -1018,30 +1018,31 @@ async fn arguments_that_dont_fit_are_named_field_by_field(app: Application) -> l
         .await?;
 
     // A field left out or of the wrong type is named by its rule, not refused as arguments that don't fit the schema.
-    for (arguments, field, message) in [
-        (json!({}), "body", "The body field is required."),
-        (Value::Null, "body", "The body field is required."),
-        (json!({ "body": 5 }), "body", "The body field must be a string."),
+    for (params, field, message) in [
+        (json!({ "name": "notes_add" }), "body", "The body field is required."),
         (
-            json!({ "body": "Milk", "color": "pink" }),
+            json!({ "name": "notes_add", "arguments": {} }),
+            "body",
+            "The body field is required.",
+        ),
+        (
+            json!({ "name": "notes_add", "arguments": { "body": 5 } }),
+            "body",
+            "The body field must be a string.",
+        ),
+        (
+            json!({ "name": "notes_add", "arguments": { "body": "Milk", "color": "pink" } }),
             "color",
             ARGUMENTS_UNREADABLE,
         ),
     ] {
-        let answer = rpc(
-            &app,
-            &token,
-            "tools/call",
-            json!({ "name": "notes_add", "arguments": arguments }),
-        )
-        .await
-        .json();
+        let answer = rpc(&app, &token, "tools/call", params.clone()).await.json();
 
-        assert_eq!(answer.pointer("/result/isError"), Some(&json!(true)), "{arguments}");
+        assert_eq!(answer.pointer("/result/isError"), Some(&json!(true)), "{params}");
         assert_eq!(
             answer.pointer(&format!("/result/structuredContent/errors/{field}/0")),
             Some(&json!(message)),
-            "{arguments}: {answer}"
+            "{params}: {answer}"
         );
     }
     assert_eq!(Note::query().count().await?, 0);
@@ -1050,12 +1051,38 @@ async fn arguments_that_dont_fit_are_named_field_by_field(app: Application) -> l
     for params in [
         json!({ "name": 5 }),
         json!({ "name": "notes_add", "arguments": ["Milk"] }),
+        json!({ "name": "notes_add", "arguments": null }),
+        json!({ "name": "notes_add", "arguments": { "body": "Milk" }, "inputResponses": null }),
     ] {
         legacy(&app, &token, "tools/call", params)
             .await
             .assert_ok()
             .assert_json_path("error.code", -32602);
     }
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn arguments_of_null_are_refused_before_any_tool_is_looked_up(app: Application) -> laravel::Result<()> {
+    let token = User::named("Ada")
+        .await?
+        .token(&[Area::Notes], Access::ReadWrite)
+        .await?;
+
+    // A tool the token may use, one it may not and one that doesn't exist get the same answer, so it tells nothing.
+    for tool in ["notes_add", "admin_users_count", "nothing"] {
+        rpc(&app, &token, "tools/call", json!({ "name": tool, "arguments": null }))
+            .await
+            .assert_ok()
+            .assert_exact_json(json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "error": { "code": -32602, "message": "invalid type: null, expected a map" },
+            }));
+    }
+    assert_eq!(Note::query().count().await?, 0);
+    assert_eq!(McpAction::query().count().await?, 0);
 
     Ok(())
 }

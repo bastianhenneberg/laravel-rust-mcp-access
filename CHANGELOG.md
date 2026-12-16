@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.10.1 – 2026-12-16
+
+Needs rmcp 3.13 or newer, which refuses a tool call whose `arguments` are `null`.
+
+This is a patch release although such a call was answered before: the refusal comes from rmcp, and every user of
+0.10.0 gets it with `cargo update` today. mcp-access refuses nothing more of its own; it only raises the lowest
+version of a dependency, which breaks nothing under Cargo's semver rules.
+
+### Upgrading
+
+1. A call of `tools/call` with `"arguments": null` is answered with the protocol error `-32602` ("invalid type: null,
+   expected a map"), as one with an array or a text already was, instead of the tool's messages by field. The MCP
+   schema allows only an object there, or no `arguments` at all, which is still answered field by field. The same
+   goes for `"inputResponses": null` ("expected a map") and `"requestState": null` ("expected a string").
+
+### Fixed
+
+- A call with `"arguments": null` is refused before any tool is looked up, so a tool the token may use, one it may
+  not and one that doesn't exist answer alike, and no tool runs. With rmcp 3.12 it reached the tool's own rules.
+
 ## 0.10.0 – 2026-12-15
 
 Built on laravel-rust-oauth 0.7. With the application's own authorization server, the endpoint is a resource of each

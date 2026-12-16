@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-mcp-access"
-version = "0.10.0"
+version = "0.10.1"
 edition = "2024"
 rust-version = "1.99"
 description = "MCP for Laravel for Rust applications, over API tokens that act with their holder's own rights."
@@ -39,7 +39,7 @@ laravel-rust = { version = "0.3.0", default-features = false, features = ["datab
 laravel-rust-api-tokens = { version = "0.6.0", default-features = false }
 # The official Rust SDK of the Model Context Protocol (Apache-2.0), for its message types only: the server is the
 # framework's route, so none of rmcp's transports or runtime come along.
-rmcp = { version = "3.12", default-features = false }
+rmcp = { version = "3.13", default-features = false }
 # The de facto standard Base64 crate (MIT/Apache-2.0), which the framework already brings: clients send a tool's
 # name in `Mcp-Name` as `=?base64?…?=` when it isn't plain ASCII, and the server must decode it before comparing.
 base64 = "0.23"
