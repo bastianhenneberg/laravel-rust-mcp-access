@@ -143,7 +143,8 @@ impl McpSettings {
         .await
     }
 
-    /// Whether `other` switches MCP and every area as these do, whether an area that is on is stored as on or not at all.
+    /// Whether `other` switches MCP and every area as these do, whether an area that is on is stored as on or not at
+    /// all.
     pub(crate) fn switches_like(&self, other: &Self) -> bool {
         self.enabled == other.enabled
             && self

@@ -3,8 +3,8 @@
 //!
 //! A client that asks for JSON gets JSON: the switches, and after a change the switches as stored. Without the `ui`
 //! feature every client gets JSON. With it, a browser gets the page, and after a change the page again with
-//! `flash.toast`: `{ "type": "success", "message": "mcp-access.settings.saved" }`, a key of the package's own wording for the
-//! application to translate and show.
+//! `flash.toast`: `{ "type": "success", "message": "mcp-access.settings.saved" }`, a key of the package's own wording
+//! for the application to translate and show.
 //!
 //! These routes are not behind the switch they change, so MCP can be switched on again where it was switched off.
 

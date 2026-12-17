@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-mcp-access"
-version = "0.10.1"
+version = "0.11.0"
 edition = "2024"
 rust-version = "1.99"
 description = "MCP for Laravel for Rust applications, over API tokens that act with their holder's own rights."
@@ -34,13 +34,13 @@ features = ["laravel-rust/database-postgres"]
 ignored-paths = ["tests/migrations/*.rs"]
 
 [dependencies]
-laravel-rust = { version = "0.3.0", default-features = false, features = ["database"] }
+laravel-rust = { version = "0.4.0", default-features = false, features = ["database"] }
 # The tokens MCP clients sign in with (MIT, the same author): issuing, the stored hash, the checks of a request's
 # token and their limits all live there, so MCP keeps no token logic of its own.
-laravel-rust-api-tokens = { version = "0.6.0", default-features = false }
+laravel-rust-api-tokens = { version = "0.7.0", default-features = false }
 # The official Rust SDK of the Model Context Protocol (Apache-2.0), for its message types only: the server is the
 # framework's route, so none of rmcp's transports or runtime come along.
-rmcp = { version = "3.13", default-features = false }
+rmcp = { version = "3.15", default-features = false }
 # The de facto standard Base64 crate (MIT/Apache-2.0), which the framework already brings: clients send a tool's
 # name in `Mcp-Name` as `=?base64?…?=` when it isn't plain ASCII, and the server must decode it before comparing.
 base64 = "0.23"
@@ -62,12 +62,12 @@ unicode-general-category = "1.1"
 laravel-rust-support = "0.1.2"
 # The framework logs through tracing (MIT) and brings it along: a warning when a stored switch can't be read.
 tracing = "0.1"
-# Writes the TypeScript of the types pages show, only with the `typescript` feature (MIT, the most used Rust-to-TypeScript
-# crate, the one laravel-rust-wayfinder builds on); `serde-json-impl` for a logged call's arguments.
+# Writes the TypeScript of the types pages show, only with the `typescript` feature (MIT, the most used
+# Rust-to-TypeScript crate, the one laravel-rust-wayfinder builds on); `serde-json-impl` for a logged call's arguments.
 ts-rs = { version = "12", optional = true, features = ["serde-json-impl"] }
 # The props of the pages as typed structs (MIT, the same author, the companion of the framework's Inertia):
 # `wayfinder:generate` writes their TypeScript into the application, which the pages read.
-laravel-rust-wayfinder = { version = "0.3.2", optional = true }
+laravel-rust-wayfinder = { version = "0.4.0", optional = true }
 
 [features]
 # The pages for tokens, the log and the settings, rendered with Inertia, and `laravel mcp-access:ui`. Without it the
@@ -78,7 +78,7 @@ ui = ["laravel-rust/inertia", "dep:laravel-rust-wayfinder", "typescript"]
 typescript = ["dep:ts-rs"]
 
 [dev-dependencies]
-laravel-rust = { version = "0.3.0", default-features = false, features = [
+laravel-rust = { version = "0.4.0", default-features = false, features = [
     "database",
     "database-postgres",
     "database-mysql",
@@ -93,7 +93,7 @@ tower = { version = "0.5", features = ["util"] }
 anyhow = "1"
 # The authorization server of the same author that `authorized_here` is for (MIT): a test has both name one issuer and
 # one resource under every host, as a client compares them.
-laravel-rust-oauth = "0.7.0"
+laravel-rust-oauth = "0.8.0"
 
 # Lint set of the Pragmatic Rust Guidelines (M-STATIC-VERIFICATION), plus the rules of AGENTS.md.
 [lints.rust]

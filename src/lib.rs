@@ -242,10 +242,55 @@ impl<U: McpHolder + 'static> ServiceProvider for McpAccessServiceProvider<U> {
 /// routing.api(|route| laravel_rust_mcp_access::routes::<User>(route)).api_prefix("");
 /// # }); }
 /// # #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Notes, Admin }
-/// # impl laravel_rust_mcp_access::McpArea for Area { const ALL: &'static [Self] = &[Area::Notes, Area::Admin]; fn ability(self) -> laravel_rust_api_tokens::Ability { laravel_rust_api_tokens::Ability::new("notes", "Notes") } }
-/// # #[laravel::model::model] #[derive(laravel::auth::Authenticatable)] struct User { id: i64, #[auth(username)] name: String, #[serde(skip)] password: laravel::hash::PasswordHash, #[serde(skip)] remember_token: Option<laravel::auth::RememberToken>, is_active: bool, is_admin: bool, is_guest: bool, is_super_admin: bool, admin_since: Option<laravel::time::Timestamp> }
-/// # impl laravel_rust_api_tokens::HasApiTokens for User { type Key = i64; async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> { Ok(None) } fn token_holder_id(&self) -> i64 { self.id } async fn may_use_tokens(&self) -> laravel::Result<bool> { Ok(true) } async fn may_grant(&self, _: &laravel_rust_api_tokens::Ability) -> laravel::Result<bool> { Ok(true) } }
-/// # impl laravel_rust_mcp_access::McpHolder for User { type Area = Area; fn holder_name(&self) -> String { self.name.clone() } async fn may_use_mcp(&self) -> laravel::Result<bool> { Ok(true) } async fn may_reach(&self, _: Area, _: laravel_rust_mcp_access::Reach<'_>) -> laravel::Result<bool> { Ok(true) } }
+/// # impl laravel_rust_mcp_access::McpArea for Area {
+/// #     const ALL: &'static [Self] = &[Area::Notes, Area::Admin];
+/// #     fn ability(self) -> laravel_rust_api_tokens::Ability {
+/// #         laravel_rust_api_tokens::Ability::new("notes", "Notes")
+/// #     }
+/// # }
+/// # #[laravel::model::model]
+/// # #[derive(laravel::auth::Authenticatable)]
+/// # struct User {
+/// #     id: i64,
+/// #     #[auth(username)]
+/// #     name: String,
+/// #     #[serde(skip)]
+/// #     password: laravel::hash::PasswordHash,
+/// #     #[serde(skip)]
+/// #     remember_token: Option<laravel::auth::RememberToken>,
+/// #     is_active: bool,
+/// #     is_admin: bool,
+/// #     is_guest: bool,
+/// #     is_super_admin: bool,
+/// #     admin_since: Option<laravel::time::Timestamp>,
+/// # }
+/// # impl laravel_rust_api_tokens::HasApiTokens for User {
+/// #     type Key = i64;
+/// #     async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> {
+/// #         Ok(None)
+/// #     }
+/// #     fn token_holder_id(&self) -> i64 {
+/// #         self.id
+/// #     }
+/// #     async fn may_use_tokens(&self) -> laravel::Result<bool> {
+/// #         Ok(true)
+/// #     }
+/// #     async fn may_grant(&self, _: &laravel_rust_api_tokens::Ability) -> laravel::Result<bool> {
+/// #         Ok(true)
+/// #     }
+/// # }
+/// # impl laravel_rust_mcp_access::McpHolder for User {
+/// #     type Area = Area;
+/// #     fn holder_name(&self) -> String {
+/// #         self.name.clone()
+/// #     }
+/// #     async fn may_use_mcp(&self) -> laravel::Result<bool> {
+/// #         Ok(true)
+/// #     }
+/// #     async fn may_reach(&self, _: Area, _: laravel_rust_mcp_access::Reach<'_>) -> laravel::Result<bool> {
+/// #         Ok(true)
+/// #     }
+/// # }
 /// # fn tools() -> Vec<std::sync::Arc<dyn laravel_rust_mcp_access::Tool<User>>> { Vec::new() }
 /// # fn main() {}
 /// ```

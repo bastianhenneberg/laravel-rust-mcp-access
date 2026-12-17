@@ -63,9 +63,9 @@ fn metadata_url(base: &str) -> String {
     format!("{base}/.well-known/oauth-protected-resource/mcp")
 }
 
-/// The scopes a client asks for to begin with: the abilities of the areas ticked for a new token, to read them. An area a
-/// person ticks on purpose, such as the administration's, isn't among them, and neither is [`WRITE`], as MCP asks for the
-/// least a client needs (MCP authorization, scope minimization): a client asks for writing when a tool needs it
+/// The scopes a client asks for to begin with: the abilities of the areas ticked for a new token, to read them. An area
+/// a person ticks on purpose, such as the administration's, isn't among them, and neither is [`WRITE`], as MCP asks for
+/// the least a client needs (MCP authorization, scope minimization): a client asks for writing when a tool needs it
 /// ([`insufficient_scope`]), and for another area by asking for it, where its holder may give it.
 fn first_scopes<A: McpArea>() -> impl Iterator<Item = &'static str> {
     A::ALL

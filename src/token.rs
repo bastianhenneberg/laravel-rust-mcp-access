@@ -37,8 +37,9 @@ pub struct NewToken<A> {
 ///
 /// # Errors
 ///
-/// [`AREAS_REQUIRED`] or [`AREA_CLOSED`] under `areas`, [`WRITE_CLOSED`] under `access`, and whatever issuing an API token fails with, such as a name
-/// that is empty or too long, too many tokens, or a lifetime the application doesn't allow.
+/// [`AREAS_REQUIRED`] or [`AREA_CLOSED`] under `areas`, [`WRITE_CLOSED`] under `access`, and whatever issuing an API
+/// token fails with, such as a name that is empty or too long, too many tokens, or a lifetime the application doesn't
+/// allow.
 pub async fn issue<H: McpHolder>(holder: &H, new: NewToken<H::Area>) -> laravel::Result<NewAccessToken> {
     if new.areas.is_empty() {
         invalid!(areas => AREAS_REQUIRED);

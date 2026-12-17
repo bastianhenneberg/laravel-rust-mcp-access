@@ -219,8 +219,8 @@ async fn the_resource_is_app_urls_whatever_host_a_request_names(app: Application
     Ok(())
 }
 
-// The metadata names the scopes a client may ask for at once: the areas ticked for a new token and writing, not `admin`,
-// which a person ticks on purpose. A client gets it by asking for it.
+// The metadata names the scopes a client may ask for at once: the areas ticked for a new token and writing, not
+// `admin`, which a person ticks on purpose. A client gets it by asking for it.
 #[laravel::test(app = authorized)]
 async fn the_endpoint_publishes_who_issues_its_tokens(app: Application) -> laravel::Result<()> {
     let response = app.get("/.well-known/oauth-protected-resource/mcp").await;

@@ -107,8 +107,8 @@ pub enum Revoked {
 ///
 /// The package asks before it reads any input, and leaves out whatever [`visible`](Self::visible) and
 /// [`describe`](Self::describe) leave out. Hand it to the provider with
-/// [`administered_by`](crate::McpAccessServiceProvider::administered_by); an application whose only holders are its users
-/// may hand in [`OwnTokens`]. Without either, the pages answer `404` to everyone.
+/// [`administered_by`](crate::McpAccessServiceProvider::administered_by); an application whose only holders are its
+/// users may hand in [`OwnTokens`]. Without either, the pages answer `404` to everyone.
 ///
 /// Who may open the pages has no default: an administration without [`may_oversee`](Self::may_oversee) and
 /// [`may_switch`](Self::may_switch) doesn't compile.

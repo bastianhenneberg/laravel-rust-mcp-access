@@ -25,9 +25,9 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 ## Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.3 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switches are kept
-- `laravel-rust-api-tokens` 0.6, set up as its README says, for the same holder type
-- With `ui`: `laravel-rust-wayfinder` 0.3.2 or newer in the application, with its `WayfinderServiceProvider`, for the pages' types
+- `laravel-rust` 0.4 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switches are kept
+- `laravel-rust-api-tokens` 0.7, set up as its README says, for the same holder type
+- With `ui`: `laravel-rust-wayfinder` 0.4 or newer in the application, with its `WayfinderServiceProvider`, for the pages' types
 - `schemars` 1, to derive the schema of your tools' arguments
 - A `users` table, or whatever holds your tokens. PostgreSQL, MySQL 8.4, MariaDB 11.8 and SQLite are tested.
 
@@ -451,6 +451,10 @@ Timestamps are `string`, as serde sends them; a logged call's `arguments` are an
 ## Updating
 
 After `cargo update`, run `laravel mcp-access:ui` with `ui`, so the pages in `resources/js` match the new version; `assert_ui_current` fails until you do. Then `laravel wayfinder:generate`, for their props.
+
+## Upgrading from 0.10
+
+Raise this dependency to `0.11` together with laravel-rust `0.4`, laravel-rust-api-tokens `0.7`, with `ui` laravel-rust-wayfinder `0.4`, and laravel-rust-oauth `0.8` if you use it. Your own code changes only where laravel-rust's upgrade guide says so.
 
 ## Upgrading from 0.9
 

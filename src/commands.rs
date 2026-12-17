@@ -1,5 +1,5 @@
-//! Console commands, so MCP can be looked after without any page: the log, its pruning and the switch. Tokens are API tokens,
-//! issued, listed and revoked with the `api-tokens:` commands.
+//! Console commands, so MCP can be looked after without any page: the log, its pruning and the switch. Tokens are API
+//! tokens, issued, listed and revoked with the `api-tokens:` commands.
 
 use laravel::console::{Console, command};
 use laravel::{db, feature};

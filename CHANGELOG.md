@@ -4,10 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.11.0 – 2026-12-17
+
+### Upgrading
+
+- Requires laravel-rust 0.4, laravel-rust-api-tokens 0.7 and, with `ui`, laravel-rust-wayfinder 0.4; laravel-rust-oauth
+  0.8 goes with it. laravel-rust 0.4 closes several request and WebSocket memory amplification paths. Your code
+  changes only where laravel-rust's own upgrade guide says so.
+
+### Changed
+
+- A tool that refuses a call with `403` tells the client the reason laravel-rust's `errors::public_message` gives,
+  the same the framework shows a browser: the message of the error that set the status, never the context added on
+  its way, its causes or a path. The package no longer finds that message itself.
+- Needs rmcp 3.15 or newer, the release the lockfile already had.
 
 ### Documentation
 
+- The examples of `abilities`, `routes` and a holder's `may_grant` show their hidden setup one item a line, within
+  120 characters.
 - The README shows only the code of its examples, without the lines starting with `#` that only the doctests need:
   `docs/readme-examples.md` has each example with what it needs around it, the doctests compile it, and
   `tests/readme.rs` keeps both READMEs showing the same code. The crate ships the file, so its doctests compile from

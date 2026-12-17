@@ -58,8 +58,8 @@ pub struct User {
     pub is_active: bool,
 }
 
-/// Set once the lookup of the user named "Slow" takes its time, with no query of its own running: a request dropped then
-/// leaves the test's one connection as it found it, which one dropped during a query doesn't.
+/// Set once the lookup of the user named "Slow" takes its time, with no query of its own running: a request dropped
+/// then leaves the test's one connection as it found it, which one dropped during a query doesn't.
 pub static SLOW_LOOKUP_WAITS: AtomicBool = AtomicBool::new(false);
 
 impl HasApiTokens for User {
@@ -224,10 +224,11 @@ impl Tool<User> for ListNotes {
     }
 }
 
-/// Adds a note, or fails as its body asks: `hidden` as a record that isn't there, `forbidden` as a policy that
-/// refuses, `only the author`, `denied`, `denied, no reason` and `with context` as refusals with and
-/// without a reason, `wrapped`, `of its own status` and `behind anyhow` as refusals caused by an error of the database, `busy` as a limit of one a minute, `crowded` as a `429` that doesn't say how long to wait, `boom` as a bug.
-/// A note `huge` answers with its body written out to more than 1 MiB.
+/// Adds a note, or fails as its body asks: `hidden` as a record that isn't there, `forbidden` as a policy that refuses,
+/// `only the author`, `denied`, `denied, no reason` and `with context` as refusals with and without a reason,
+/// `wrapped`, `of its own status` and `behind anyhow` as refusals caused by an error of the database, `busy` as a limit
+/// of one a minute, `crowded` as a `429` that doesn't say how long to wait, `boom` as a bug. A note `huge` answers with
+/// its body written out to more than 1 MiB.
 pub struct AddNote;
 
 /// The connection's error, which says what a client mustn't see.

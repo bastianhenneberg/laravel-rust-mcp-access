@@ -28,7 +28,8 @@ pub struct McpAction {
     pub holder_name: String,
     /// The tool, such as `users_update`, or the action the application named.
     pub tool: String,
-    /// The arguments the tool declares, without secrets, long texts shortened; see [`Tool::input_schema`](crate::Tool::input_schema).
+    /// The arguments the tool declares, without secrets, long texts shortened; see
+    /// [`Tool::input_schema`](crate::Tool::input_schema).
     pub arguments: Json<Value>,
     /// How it ended.
     pub outcome: Outcome,

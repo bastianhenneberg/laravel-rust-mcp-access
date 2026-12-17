@@ -267,8 +267,9 @@ impl<U: McpHolder + 'static> Session<U> {
         }
     }
 
-    /// The tools this token may use: within its areas, which its holder may still reach and grant and which are switched
-    /// on, and only reading unless the area is fully on and the token may write, or may [step up](Self::may_step_up).
+    /// The tools this token may use: within its areas, which its holder may still reach and grant and which are
+    /// switched on, and only reading unless the area is fully on and the token may write, or may
+    /// [step up](Self::may_step_up).
     fn usable(&self) -> Vec<&Arc<dyn Tool<U>>> {
         let writes = self.request.token().can(WRITE) || self.may_step_up;
         let reached: Vec<(U::Area, bool)> = self
@@ -454,39 +455,11 @@ const UNAUTHORIZED: &str = "This action is unauthorized.";
 /// `#[status(403)]` gives it, without the context a developer added on its way and without its causes. None when it
 /// says no more than the status does, which the holder's own words say better.
 fn reason_for_refusal(error: &laravel::Error) -> Option<String> {
-    let reason = match derived_status(error) {
-        Some((status, refusal)) if status == error.status() => refusal.to_string(),
-        _ => without_context(error)?,
-    };
+    let reason = laravel::errors::public_message(error);
     let says_only_the_status =
         reason.is_empty() || reason == UNAUTHORIZED || Some(reason.as_str()) == error.status().canonical_reason();
 
     (!says_only_the_status).then_some(reason)
-}
-
-/// The status an error's type derives with `#[status(..)]`, and the error of that type, as the framework finds them
-/// for its response.
-fn derived_status(error: &laravel::Error) -> Option<(StatusCode, &(dyn std::error::Error + 'static))> {
-    laravel::__inventory::iter::<laravel::errors::__Status>
-        .into_iter()
-        .find_map(|status| (status.of)(error))
-}
-
-/// The message of the error itself, without the context added to it: `error` writes that context first, each part
-/// followed by `: `, as [`chain`](laravel::Error::chain) lists it before the error.
-fn without_context(error: &laravel::Error) -> Option<String> {
-    let written = error.to_string();
-    let mut context = String::new();
-    for link in error.chain() {
-        let message = link.to_string();
-        if written.strip_prefix(context.as_str()) == Some(message.as_str()) {
-            return Some(message);
-        }
-        context.push_str(&message);
-        context.push_str(": ");
-    }
-
-    None
 }
 
 /// Why a request gets no result.
