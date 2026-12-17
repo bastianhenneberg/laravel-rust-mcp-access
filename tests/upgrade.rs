@@ -131,6 +131,16 @@ struct OldToken {
     plain: String,
 }
 
+impl OldToken {
+    fn issued(id: i64, name: &str) -> Self {
+        Self {
+            id,
+            name: name.to_owned(),
+            plain: format!("cm_{id}_{}", old_secret(name)),
+        }
+    }
+}
+
 /// A token as 0.1 issued it: `cm_<id>_<secret>`, the secret's SHA-256 stored in hex.
 async fn old_token(
     holder: &User,
@@ -146,9 +156,9 @@ async fn old_token(
     Ok(OldToken::issued(id, name))
 }
 
-/// A token of 0.1 under `id`, such as a row of another table has, too: that table's sequence counts on with the tests
-/// beside this one, so the id is given, and 0.1's sequence moved past it, as after any row given its id. Only ever
-/// forward: the sequence may stand higher already, for ids that rows this transaction can't see hold.
+/// A token of 0.1 under `id`, an id a row of another table has as well. On PostgreSQL its table's sequence then moves
+/// past `id`, as after any row stored under an id of its own, but never back: other tests' transactions, which this
+/// one can't see, may have taken higher ids already.
 async fn old_token_under(id: i64, holder: &User, name: &str) -> laravel::Result<OldToken> {
     let row = old_token_row(holder, name, json!(["notes"]), false, None, None).set("id", id);
     db::table("mcp_tokens").insert(row).await?;
@@ -156,7 +166,7 @@ async fn old_token_under(id: i64, holder: &User, name: &str) -> laravel::Result<
         db::query!(
             "SELECT setval(sequence, GREATEST(
                 (SELECT MAX(id) FROM mcp_tokens),
-                (SELECT COALESCE(last_value, 0) FROM pg_sequences
+                (SELECT last_value FROM pg_sequences
                     WHERE format('%I.%I', schemaname, sequencename) = sequence)
             )) FROM pg_get_serial_sequence('mcp_tokens', 'id') AS sequence"
         )
@@ -193,16 +203,6 @@ fn old_token_row(
 
 fn old_secret(name: &str) -> String {
     format!("{name:a>40}")
-}
-
-impl OldToken {
-    fn issued(id: i64, name: &str) -> Self {
-        Self {
-            id,
-            name: name.to_owned(),
-            plain: format!("cm_{id}_{}", old_secret(name)),
-        }
-    }
 }
 
 /// Revokes `token` as 0.1 did, by deleting it.
@@ -280,10 +280,10 @@ impl tracing::Subscriber for Warnings {
 
 /// Makes `warnings` this thread's subscriber until the guard drops.
 ///
-/// While one subscriber is set, tracing asks the thread that first reaches a log line whether anyone wants it and keeps
-/// the answer for every thread: another test's thread, which captures nothing, would leave this capture blind to the
-/// line. A subscriber for the whole process that wants nothing yet asks to be asked again keeps tracing asking each
-/// thread on its own.
+/// While at most one subscriber is set, tracing asks the thread that first reaches a log line whether anyone wants it,
+/// and keeps the answer for every thread: another test's thread, which captures nothing, would leave this capture blind
+/// to the line. A subscriber for the whole process that wants nothing yet asks to be asked again keeps tracing asking
+/// each thread on its own.
 fn capturing(warnings: &Warnings) -> DefaultGuard {
     static ASK_EACH_THREAD: Once = Once::new();
     ASK_EACH_THREAD.call_once(|| tracing::subscriber::set_global_default(AskEachThread).unwrap());
@@ -316,14 +316,9 @@ impl tracing::Subscriber for AskEachThread {
     fn exit(&self, _: &tracing::span::Id) {}
 }
 
-/// Moves the tables of 0.1 over, as `laravel migrate` does, and returns what it warned about.
-async fn upgrade() -> laravel::Result<Vec<String>> {
-    let warnings = Warnings::default();
-    let listening = capturing(&warnings);
-    db::transaction(async |tx| upgrade::migrate(tx).await).await?;
-    drop(listening);
-
-    Ok(warnings.logged())
+/// Moves the tables of 0.1 over, as `laravel migrate` does.
+async fn upgrade() -> laravel::Result<()> {
+    db::transaction(async |tx| upgrade::migrate(tx).await).await
 }
 
 /// Runs the migration, which fails after doing all its work and so rolls back.

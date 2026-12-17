@@ -1017,8 +1017,8 @@ async fn a_refusal_tells_its_reason_and_nothing_a_developer_added(app: Applicati
 /// The holder's own words for a refusal that tells no reason of its own.
 const FORBIDDEN: &str = "[mcp-access.forbidden] You may not do that.";
 
-/// Refused with the reasons of `bodies`, checked to name nothing a developer added nor any cause: each answered with the
-/// holder's own words, as a refusal.
+/// Refused with the reasons of `bodies`, checked to name nothing a developer added nor any cause: each answered with
+/// the holder's own words, as a refusal.
 async fn refused_in_the_holders_words(app: &Application, bodies: &[&str]) -> laravel::Result<()> {
     let token = User::named("Ada")
         .await?
