@@ -48,12 +48,18 @@ pub async fn log(
 /// Delete the log's entries past the time it keeps them. Scheduled daily by the package.
 #[command("mcp-access:prune")]
 pub async fn prune(console: &mut Console) -> laravel::Result<()> {
-    let keep_for = laravel::resolve::<LogKeeping>().await?.keep_for;
-    let deleted = crate::prune(laravel::now().timestamp().checked_sub(keep_for)?).await?;
-    tracing::info!(deleted, "the MCP log deleted the entries older than it keeps");
+    let deleted = in_own_task(prune_old).await?;
     console.success(format!("Deleted {deleted} old entries."));
 
     Ok(())
+}
+
+/// Deletes the log's entries past the time it keeps them and says how many it deleted.
+async fn prune_old() -> laravel::Result<u64> {
+    let keep_for = laravel::resolve::<LogKeeping>().await?.keep_for;
+    let deleted = crate::prune(laravel::now().timestamp().checked_sub(keep_for)?).await?;
+    tracing::info!(deleted, "the MCP log deleted the entries older than it keeps");
+    Ok(deleted)
 }
 
 /// Switch MCP on: the endpoint answers, and tokens work again.
@@ -87,4 +93,16 @@ async fn switch(enabled: bool) -> laravel::Result<()> {
         McpSettingsChanged::dispatch_if_changed(before, after).await
     })
     .await
+}
+
+/// Starts `work` in a task of its own, which begins at the foot of a thread's stack, and waits for it. The scheduler
+/// runs a command deep in its own frames, which in a debug build of laravel-rust 0.4 take most of the 2 MiB of a
+/// runtime's or a test's thread. The work's future is made and boxed only in the new task: made here, it would take a
+/// frame of its size on the deep stack first.
+async fn in_own_task<T, Work>(work: impl FnOnce() -> Work + Send + 'static) -> laravel::Result<T>
+where
+    T: Send + 'static,
+    Work: Future<Output = laravel::Result<T>> + Send + 'static,
+{
+    laravel::task::spawn(async move { Box::pin(work()).await }).await?
 }

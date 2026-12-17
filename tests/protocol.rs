@@ -1574,6 +1574,32 @@ async fn the_log_is_pruned_at_the_time_and_after_the_age_the_application_set(app
     Ok(())
 }
 
+// The scheduler runs a task deep in its own frames, which in a debug build take most of a test thread's 2 MiB: the
+// pruning has to run in a task of its own to get through.
+#[laravel::test(app = common::create)]
+async fn the_scheduler_prunes_the_log_when_it_is_due(app: Application) -> laravel::Result<()> {
+    app.travel_to((laravel::now() + 1.days()).in_tz("UTC")?.start_of_day()? + 3.hours() + 41.minutes());
+    let token = User::named("Ada")
+        .await?
+        .token(&[Area::Notes], Access::ReadWrite)
+        .await?;
+    call(&app, &token, "notes_add", json!({ "body": "Milk" })).await;
+    call(&app, &token, "notes_add", json!({ "body": "Eggs" })).await;
+    let mut old = McpAction::query().order_by(McpAction::id.asc()).first_or_fail().await?;
+    update!(old {
+        created_at: laravel::now().minus(366.days()).timestamp()
+    })
+    .await?;
+
+    app.command("schedule:run").await.assert_successful();
+
+    let left = McpAction::query().get().await?;
+    assert_eq!(left.len(), 1);
+    assert_ne!(left[0].id, old.id);
+
+    Ok(())
+}
+
 /// The test application at `https://app.example`, which also trusts `mcp.example.org`.
 fn trusting_another_host() -> Application {
     common::configure_with(|provider| provider.trust_hosts(["mcp.example.org"]))
