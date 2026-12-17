@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, Once};
 use common::{Area, Overseers, User};
 use laravel::config::database::{ConnectionConfig, Source};
 use laravel::db::AssertSqlSafe;
-use laravel::db::{self, DatabaseManager, Driver, Json, values};
+use laravel::db::{self, DatabaseManager, Driver, Json, Values, values};
 use laravel::model::{create, update};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -140,52 +140,62 @@ async fn old_token(
     expires_at: Option<Timestamp>,
     last_client: Option<&str>,
 ) -> laravel::Result<OldToken> {
-    let secret = format!("{name:a>40}");
-    let hash = sha256_hex(&secret);
-    let now = laravel::now().timestamp();
-    let id = db::table("mcp_tokens")
-        .insert_get_id(
-            values! {
-                holder_type: "user",
-                holder_id: holder.id,
-                name: name,
-                secret_hash: hash,
-                read_only: read_only,
-                areas: Json(areas),
-                expires_at: expires_at,
-                last_used_at: now,
-                last_client: last_client,
-                created_at: now,
-                updated_at: now,
-            },
-            "id",
-        )
-        .await?;
+    let row = old_token_row(holder, name, areas, read_only, expires_at, last_client);
+    let id = db::table("mcp_tokens").insert_get_id(row, "id").await?;
 
-    Ok(OldToken {
-        id,
-        name: name.to_owned(),
-        plain: format!("cm_{id}_{secret}"),
-    })
+    Ok(OldToken::issued(id, name))
 }
 
-/// A token of 0.1 under `id`, the first of the new tables: 0.1 issued the ones before it, revoked since. Another
-/// table's sequence, such as of the API tokens, counts on with the tests beside this one, so its id is no number to
-/// wait for.
+/// A token of 0.1 under `id`, such as a row of another table has, too: that table's sequence counts on with the tests
+/// beside this one, so the id is given, and 0.1's sequence moved past it, as after any row given its id.
 async fn old_token_under(id: i64, holder: &User, name: &str) -> laravel::Result<OldToken> {
-    let mut revoked_since = Vec::new();
-    let token = loop {
-        let token = old_token(holder, name, json!(["notes"]), false, None, None).await?;
-        if token.id >= id {
-            break token;
-        }
-        revoked_since.push(token);
-    };
-    for token in &revoked_since {
-        revoked(token).await?;
+    let row = old_token_row(holder, name, json!(["notes"]), false, None, None).set("id", id);
+    db::table("mcp_tokens").insert(row).await?;
+    if db::default_connection()?.driver() == Driver::Postgres {
+        db::query!("SELECT setval(pg_get_serial_sequence('mcp_tokens', 'id'), (SELECT MAX(id) FROM mcp_tokens))")
+            .statement()
+            .await?;
     }
 
-    Ok(token)
+    Ok(OldToken::issued(id, name))
+}
+
+fn old_token_row(
+    holder: &User,
+    name: &str,
+    areas: Value,
+    read_only: bool,
+    expires_at: Option<Timestamp>,
+    last_client: Option<&str>,
+) -> Values {
+    let now = laravel::now().timestamp();
+    values! {
+        holder_type: "user",
+        holder_id: holder.id,
+        name: name,
+        secret_hash: sha256_hex(old_secret(name)),
+        read_only: read_only,
+        areas: Json(areas),
+        expires_at: expires_at,
+        last_used_at: now,
+        last_client: last_client,
+        created_at: now,
+        updated_at: now,
+    }
+}
+
+fn old_secret(name: &str) -> String {
+    format!("{name:a>40}")
+}
+
+impl OldToken {
+    fn issued(id: i64, name: &str) -> Self {
+        Self {
+            id,
+            name: name.to_owned(),
+            plain: format!("cm_{id}_{}", old_secret(name)),
+        }
+    }
 }
 
 /// Revokes `token` as 0.1 did, by deleting it.
