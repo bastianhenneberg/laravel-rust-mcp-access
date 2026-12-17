@@ -169,6 +169,25 @@ async fn old_token(
     })
 }
 
+/// A token of 0.1 under `id`, the first of the new tables: 0.1 issued the ones before it, revoked since. Another
+/// table's sequence, such as of the API tokens, counts on with the tests beside this one, so its id is no number to
+/// wait for.
+async fn old_token_under(id: i64, holder: &User, name: &str) -> laravel::Result<OldToken> {
+    let mut revoked_since = Vec::new();
+    let token = loop {
+        let token = old_token(holder, name, json!(["notes"]), false, None, None).await?;
+        if token.id >= id {
+            break token;
+        }
+        revoked_since.push(token);
+    };
+    for token in &revoked_since {
+        revoked(token).await?;
+    }
+
+    Ok(token)
+}
+
 /// Revokes `token` as 0.1 did, by deleting it.
 async fn revoked(token: &OldToken) -> laravel::Result<()> {
     let id = token.id;
@@ -386,7 +405,7 @@ async fn tokens_of_0_1_keep_working_as_api_tokens_with_the_same_reach(app: Appli
     as_in_0_1().await?;
     let in_a_month = laravel::now().plus(30.days()).timestamp();
     let yesterday = laravel::now().minus(1.days()).timestamp();
-    let clashing = old_token(&ada, "Clashing", json!(["notes"]), false, None, None).await?;
+    let clashing = old_token_under(earlier.token.id, &ada, "Clashing").await?;
     assert_eq!(clashing.id, earlier.token.id);
     let forever = old_token(
         &ada,
@@ -487,7 +506,7 @@ async fn the_log_of_0_1_keeps_where_each_entry_came_from(app: Application) -> la
     let olga = User::named("Olga").await?;
     let earlier = ada.create_token("Deploy").abilities([common::NOTES]).await?;
     as_in_0_1().await?;
-    let clashing = old_token(&ada, "Clashing", json!(["notes"]), false, None, None).await?;
+    let clashing = old_token_under(earlier.token.id, &ada, "Clashing").await?;
     assert_eq!(clashing.id, earlier.token.id);
     let forever = old_token(&ada, "Forever", json!(["notes"]), false, None, None).await?;
     let called = old_entry(
