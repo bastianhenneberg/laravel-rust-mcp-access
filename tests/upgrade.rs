@@ -15,8 +15,9 @@ mod upgrade;
 mod upgrade_0_2_2;
 
 use std::fmt;
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 
 use common::{Area, Overseers, User};
 use laravel::config::database::{ConnectionConfig, Source};
@@ -30,6 +31,7 @@ use laravel_rust_api_tokens::{ApiToken, HasApiTokens};
 use laravel_rust_mcp_access::{Access, McpAction, Origin, Outcome, access_of, reaches};
 use laravel_rust_support::sha256_hex;
 use serde_json::Value;
+use tracing::subscriber::{DefaultGuard, Interest};
 
 /// The application after the upgrade, which still takes the tokens 0.1 issued. MySQL and MariaDB commit every change
 /// of a table at once, the test's transaction with it, so there it runs on a database of the test's own, which
@@ -240,29 +242,108 @@ impl tracing::Subscriber for Warnings {
     fn exit(&self, _: &tracing::span::Id) {}
 }
 
+/// Makes `warnings` this thread's subscriber until the guard drops.
+///
+/// While one subscriber is set, tracing asks the thread that first reaches a log line whether anyone wants it and keeps
+/// the answer for every thread: another test's thread, which captures nothing, would leave this capture blind to the
+/// line. A subscriber for the whole process that wants nothing yet asks to be asked again keeps tracing asking each
+/// thread on its own.
+fn capturing(warnings: &Warnings) -> DefaultGuard {
+    static ASK_EACH_THREAD: Once = Once::new();
+    ASK_EACH_THREAD.call_once(|| tracing::subscriber::set_global_default(AskEachThread).unwrap());
+    tracing::subscriber::set_default(warnings.clone())
+}
+
+struct AskEachThread;
+
+impl tracing::Subscriber for AskEachThread {
+    fn register_callsite(&self, _: &'static tracing::Metadata<'static>) -> Interest {
+        Interest::sometimes()
+    }
+
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        false
+    }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+    fn event(&self, _: &tracing::Event<'_>) {}
+
+    fn enter(&self, _: &tracing::span::Id) {}
+
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
 /// Moves the tables of 0.1 over, as `laravel migrate` does, and returns what it warned about.
 async fn upgrade() -> laravel::Result<Vec<String>> {
     let warnings = Warnings::default();
-    let listening = tracing::subscriber::set_default(warnings.clone());
+    let listening = capturing(&warnings);
     db::transaction(async |tx| upgrade::migrate(tx).await).await?;
     drop(listening);
 
     Ok(warnings.logged())
 }
 
-/// What the migration logs when it fails after doing all its work, and so rolls back.
-async fn upgrade_rolled_back() -> Vec<String> {
-    let warnings = Warnings::default();
-    let listening = tracing::subscriber::set_default(warnings.clone());
+/// Runs the migration, which fails after doing all its work and so rolls back.
+async fn upgrade_rolled_back() {
     let failed = db::transaction(async |tx| {
         upgrade::migrate(tx).await?;
         Err::<(), _>(laravel::abort(500))
     })
     .await;
-    drop(listening);
-    assert!(failed.is_err());
 
-    warnings.logged()
+    assert!(failed.is_err());
+}
+
+/// The environment that names the one test a process of its own runs.
+const ALONE: &str = "MCP_ACCESS_TEST_ALONE";
+
+/// Whether this process is the one to run `test`. Otherwise this runs `test` in a process of its own, fails when that
+/// process does or runs no test, and is `false`: a test that installs a subscriber for the whole process proves only
+/// there what it would prove beside the others.
+fn alone(test: &str) -> bool {
+    if std::env::var(ALONE).is_ok_and(|alone| alone == test) {
+        return true;
+    }
+    let run = Command::new(std::env::current_exe().unwrap())
+        .args([test, "--exact", "--nocapture", "--test-threads=1"])
+        .env(ALONE, test)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(
+        run.status.success() && stdout.contains("1 passed"),
+        "{test}:\n{stdout}\n{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+
+    false
+}
+
+/// A warning of a change, under the migration's target, as it logs one.
+fn warn_of_a_change() {
+    tracing::warn!(target: concat!(env!("CARGO_CRATE_NAME"), "::upgrade"), changed = 1, "Something changed.");
+}
+
+#[test]
+fn a_capture_sees_a_warning_another_thread_reached_first() {
+    if !alone("a_capture_sees_a_warning_another_thread_reached_first") {
+        return;
+    }
+    let warnings = Warnings::default();
+    let listening = capturing(&warnings);
+
+    std::thread::spawn(warn_of_a_change).join().unwrap();
+    warn_of_a_change();
+
+    drop(listening);
+    assert_eq!(warnings.logged(), ["message=Something changed. changed=1"]);
 }
 
 async fn call(app: &Application, plain: &str, tool: &str) -> TestResponse {
@@ -321,11 +402,16 @@ async fn tokens_of_0_1_keep_working_as_api_tokens_with_the_same_reach(app: Appli
     let gone = old_token(&ada, "Gone", json!(["notes"]), false, None, None).await?;
     revoked(&gone).await?;
 
-    // A run that rolls back changes nothing, so it warns of nothing.
+    // A run that rolls back changes nothing, so it warns of nothing, while the same capture sees the next run's.
+    let warnings = Warnings::default();
+    let listening = capturing(&warnings);
     if undoes_table_changes(db::default_connection()?.driver()) {
-        assert_eq!(upgrade_rolled_back().await, Vec::<String>::new());
+        upgrade_rolled_back().await;
+        assert_eq!(warnings.logged(), Vec::<String>::new());
     }
-    let warnings = upgrade().await?;
+    db::transaction(async |tx| upgrade::migrate(tx).await).await?;
+    drop(listening);
+    let warnings = warnings.logged();
 
     // Each warning counts what changed for the holders, once it has.
     assert_eq!(warnings.len(), 2, "{warnings:?}");
