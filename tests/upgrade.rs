@@ -147,14 +147,21 @@ async fn old_token(
 }
 
 /// A token of 0.1 under `id`, such as a row of another table has, too: that table's sequence counts on with the tests
-/// beside this one, so the id is given, and 0.1's sequence moved past it, as after any row given its id.
+/// beside this one, so the id is given, and 0.1's sequence moved past it, as after any row given its id. Only ever
+/// forward: the sequence may stand higher already, for ids that rows this transaction can't see hold.
 async fn old_token_under(id: i64, holder: &User, name: &str) -> laravel::Result<OldToken> {
     let row = old_token_row(holder, name, json!(["notes"]), false, None, None).set("id", id);
     db::table("mcp_tokens").insert(row).await?;
     if db::default_connection()?.driver() == Driver::Postgres {
-        db::query!("SELECT setval(pg_get_serial_sequence('mcp_tokens', 'id'), (SELECT MAX(id) FROM mcp_tokens))")
-            .statement()
-            .await?;
+        db::query!(
+            "SELECT setval(sequence, GREATEST(
+                (SELECT MAX(id) FROM mcp_tokens),
+                (SELECT COALESCE(last_value, 0) FROM pg_sequences
+                    WHERE format('%I.%I', schemaname, sequencename) = sequence)
+            )) FROM pg_get_serial_sequence('mcp_tokens', 'id') AS sequence"
+        )
+        .statement()
+        .await?;
     }
 
     Ok(OldToken::issued(id, name))
