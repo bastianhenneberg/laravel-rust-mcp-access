@@ -980,9 +980,11 @@ async fn a_refusal_tells_its_reason_and_nothing_a_developer_added(app: Applicati
         ("with context", "Only the author may change this."),
         ("wrapped", "You may not export this."),
         ("of its own status", "Exports are closed for this account."),
-        ("behind anyhow", "Exports are closed for this account."),
-        ("denied, no reason", "[mcp-access.forbidden] You may not do that."),
-        ("forbidden", "[mcp-access.forbidden] You may not do that."),
+        ("refused in context", "Exports are closed for this account."),
+        ("closed today", "Notes are closed today."),
+        ("behind anyhow", FORBIDDEN),
+        ("denied, no reason", FORBIDDEN),
+        ("forbidden", FORBIDDEN),
         ("boom", "[mcp-access.failed] Something went wrong."),
     ] {
         let refused = call(&app, &token, "notes_add", json!({ "body": body })).await;
@@ -1003,11 +1005,87 @@ async fn a_refusal_tells_its_reason_and_nothing_a_developer_added(app: Applicati
             Outcome::Denied,
             Outcome::Denied,
             Outcome::Denied,
+            Outcome::Denied,
+            Outcome::Denied,
             Outcome::Failed
         ]
     );
 
     Ok(())
+}
+
+/// The holder's own words for a refusal that tells no reason of its own.
+const FORBIDDEN: &str = "[mcp-access.forbidden] You may not do that.";
+
+/// Refused with the reasons of `bodies`, checked to name nothing a developer added nor any cause: each answered with the
+/// holder's own words, as a refusal.
+async fn refused_in_the_holders_words(app: &Application, bodies: &[&str]) -> laravel::Result<()> {
+    let token = User::named("Ada")
+        .await?
+        .token(&[Area::Notes], Access::ReadWrite)
+        .await?;
+
+    for body in bodies {
+        let refused = call(app, &token, "notes_add", json!({ "body": body })).await;
+        assert_eq!(refused.pointer("/result/isError"), Some(&json!(true)), "{body}");
+        assert_eq!(
+            refused.pointer("/result/content/0/text"),
+            Some(&json!(FORBIDDEN)),
+            "{body}: {refused}"
+        );
+        for secret in ["10.0.0.5", "/srv/app", "SELECT", "MCP tool"] {
+            assert!(!refused.to_string().contains(secret), "{body}: {refused}");
+        }
+    }
+    let outcomes = McpAction::query().order_by(McpAction::id.asc()).get().await?;
+    assert_eq!(
+        outcomes.iter().map(|action| action.outcome).collect::<Vec<_>>(),
+        vec![Outcome::Denied; bodies.len()]
+    );
+
+    Ok(())
+}
+
+fn refusals_answered_as_server_errors_in_debug_mode() -> Application {
+    common::configure()
+        .with_envs([("APP_DEBUG", "true")])
+        .with_errors(|errors, _| {
+            errors.status::<common::ExportRefused>(500);
+            errors.status::<std::io::Error>(503);
+        })
+        .create()
+}
+
+#[laravel::test(app = refusals_answered_as_server_errors_in_debug_mode)]
+async fn a_refusal_the_application_answers_as_a_server_error_tells_no_more_in_debug_mode(
+    app: Application,
+) -> laravel::Result<()> {
+    refused_in_the_holders_words(
+        &app,
+        &[
+            "behind anyhow",
+            "refused in context",
+            "of its own status",
+            "closed today",
+        ],
+    )
+    .await
+}
+
+fn causes_answered_as_conflicts() -> Application {
+    common::configure()
+        .with_envs([("APP_DEBUG", "false")])
+        .with_errors(|errors, _| {
+            errors.status::<std::io::Error>(409);
+        })
+        .create()
+}
+
+#[laravel::test(app = causes_answered_as_conflicts)]
+async fn a_refusal_whose_cause_the_application_gives_a_status_of_its_own_names_no_cause(
+    app: Application,
+) -> laravel::Result<()> {
+    refused_in_the_holders_words(&app, &["closed today", "behind anyhow"]).await
 }
 
 #[laravel::test(app = common::create)]

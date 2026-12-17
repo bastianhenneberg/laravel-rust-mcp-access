@@ -226,9 +226,9 @@ impl Tool<User> for ListNotes {
 
 /// Adds a note, or fails as its body asks: `hidden` as a record that isn't there, `forbidden` as a policy that refuses,
 /// `only the author`, `denied`, `denied, no reason` and `with context` as refusals with and without a reason,
-/// `wrapped`, `of its own status` and `behind anyhow` as refusals caused by an error of the database, `busy` as a limit
-/// of one a minute, `crowded` as a `429` that doesn't say how long to wait, `boom` as a bug. A note `huge` answers with
-/// its body written out to more than 1 MiB.
+/// `wrapped`, `of its own status`, `refused in context`, `behind anyhow` and `closed today` as refusals caused by an
+/// error of the database, `busy` as a limit of one a minute, `crowded` as a `429` that doesn't say how long to wait,
+/// `boom` as a bug. A note `huge` answers with its body written out to more than 1 MiB.
 pub struct AddNote;
 
 /// The connection's error, which says what a client mustn't see.
@@ -281,6 +281,19 @@ impl std::error::Error for ExportRefused {
     }
 }
 
+/// A refusal of its own status, given as anyhow's context to the error of the database it comes from.
+#[derive(Debug, laravel::errors::Status)]
+#[status(403)]
+pub struct ClosedToday;
+
+impl std::fmt::Display for ClosedToday {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Notes are closed today.")
+    }
+}
+
+impl std::error::Error for ClosedToday {}
+
 impl Tool<User> for AddNote {
     fn name(&self) -> &'static str {
         "notes_add"
@@ -328,6 +341,11 @@ impl Tool<User> for AddNote {
                         .context("export of note 7 at /srv/app/src/export.rs")
                         .into());
                 }
+                "refused in context" => {
+                    return Err::<Value, laravel::Error>(ExportRefused::because_of_the_database().into())
+                        .context("note 7 at /srv/app/src/notes.rs, SELECT body FROM notes");
+                }
+                "closed today" => return Err(anyhow::Error::new(connection_refused()).context(ClosedToday).into()),
                 "with context" => {
                     return Err(laravel::abort_with(403, "Only the author may change this."))
                         .context("note 7 at /srv/app/src/notes.rs is locked by row lock 4711");

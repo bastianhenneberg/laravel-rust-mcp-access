@@ -403,13 +403,12 @@ impl<U: McpHolder + 'static> Session<U> {
             return (self.notice(Notice::Conflict), Outcome::Failed);
         }
 
-        if error.status() == StatusCode::FORBIDDEN
-            && let Some(reason) = reason_for_refusal(&error)
-        {
-            return (
-                to_value(&CallToolResult::error(vec![ContentBlock::text(reason)])),
-                Outcome::Denied,
-            );
+        if error.status() == StatusCode::FORBIDDEN {
+            let answer = match reason_for_refusal(error) {
+                Some(reason) => to_value(&CallToolResult::error(vec![ContentBlock::text(reason)])),
+                None => self.notice(Notice::Forbidden),
+            };
+            return (answer, Outcome::Denied);
         }
 
         let notice = Notice::for_status(error.status());
@@ -450,16 +449,38 @@ fn is_a_conflict(error: &laravel::Error) -> bool {
 /// The words a framework's policy uses when it says no without a reason of its own.
 const UNAUTHORIZED: &str = "This action is unauthorized.";
 
-/// Why a tool turned the call away, as the framework shows a client the reason of a `4xx`: the message of the error
-/// that set the status, such as `abort_with(403, …)`, `Access::deny(…)`, `Error::new(403, …)` or a type's
-/// `#[status(403)]` gives it, without the context a developer added on its way and without its causes. None when it
-/// says no more than the status does, which the holder's own words say better.
-fn reason_for_refusal(error: &laravel::Error) -> Option<String> {
-    let reason = laravel::errors::public_message(error);
+/// Why a tool turned the call away: the message of the error itself, such as `abort_with(403, …)`, `Access::deny(…)`,
+/// `Error::new(403, …)` or a type's `#[status(403)]` gives it, without the context a developer added on its way and
+/// without its causes. Told only when the framework words the reason for a browser alike: an application may answer
+/// the refusal's type, or one inside it, with a status of its own, and then the framework words another reason, or in
+/// debug mode writes the error out whole, context and all. The context added here keeps that from ever passing for the
+/// error's own words. None as well when the reason says no more than the status, which the holder's own words say
+/// better.
+fn reason_for_refusal(error: laravel::Error) -> Option<String> {
+    let error = error.context("an MCP tool turned the call away");
+    let reason = without_context(&error)?;
+    let worded_alike = laravel::errors::public_message(&error) == reason;
     let says_only_the_status =
         reason.is_empty() || reason == UNAUTHORIZED || Some(reason.as_str()) == error.status().canonical_reason();
 
-    (!says_only_the_status).then_some(reason)
+    (worded_alike && !says_only_the_status).then_some(reason)
+}
+
+/// The message of the error itself, without the context added to it: `error` writes that context first, each part
+/// followed by `: `, as [`chain`](laravel::Error::chain) lists it before the error.
+fn without_context(error: &laravel::Error) -> Option<String> {
+    let written = error.to_string();
+    let mut context = String::new();
+    for link in error.chain() {
+        let message = link.to_string();
+        if written.strip_prefix(context.as_str()) == Some(message.as_str()) {
+            return Some(message);
+        }
+        context.push_str(&message);
+        context.push_str(": ");
+    }
+
+    None
 }
 
 /// Why a request gets no result.

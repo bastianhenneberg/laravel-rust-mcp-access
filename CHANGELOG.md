@@ -14,9 +14,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- A tool that refuses a call with `403` tells the client the reason laravel-rust's `errors::public_message` gives,
-  the same the framework shows a browser: the message of the error that set the status, never the context added on
-  its way, its causes or a path. The package no longer finds that message itself.
+- A tool that refuses a call with `403` tells the client its reason only when laravel-rust's `errors::public_message`
+  words it alike, the reason a browser would see: the message of the error itself, without the context added on its
+  way and without its causes. An application that answers a refusal's type, or a cause inside it, with a status of
+  its own, gets the package's own words instead, also in debug mode, where the framework writes the error out whole.
+  So does a refusal of a `#[status(403)]` type behind anyhow's context, which the package can't tell from that
+  context. The package no longer looks for the error that set the status through the framework's hidden items.
 - Needs rmcp 3.15 or newer, the release the lockfile already had.
 
 ### Documentation
