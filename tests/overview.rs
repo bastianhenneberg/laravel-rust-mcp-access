@@ -455,6 +455,36 @@ async fn the_log_lists_what_tokens_changed_with_its_filters(app: Application) ->
 }
 
 #[laravel::test(app = common::create)]
+async fn a_change_made_in_the_browser_is_logged_without_its_secrets(app: Application) -> laravel::Result<()> {
+    let olga = admin("Olga").await?;
+    let ada = User::named("Ada").await?;
+    let arguments = json!({
+        "name": "Deploy",
+        "password": "hunter2",
+        "token": { "ada@example.com": "tok_1" },
+        "note": "x".repeat(250),
+    });
+    record_from_browser(&olga, &ada, "tokens_issue", arguments).await?;
+
+    app.get(format!("/oversight/mcp/actions?holder=user:{}", ada.id))
+        .header("accept", "application/json")
+        .acting_as(&olga)
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "actions.0.arguments",
+            json!({
+                "name": "Deploy",
+                "password": "[removed]",
+                "token": { "[removed] 1": "[removed]" },
+                "note": format!("{}… [50 more characters]", "x".repeat(200)),
+            }),
+        );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn only_a_change_made_in_the_browser_names_who_made_it(app: Application) -> laravel::Result<()> {
     let olga = admin("Olga").await?;
     let ada = User::named("Ada").await?;

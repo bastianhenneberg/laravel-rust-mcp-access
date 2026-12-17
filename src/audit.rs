@@ -130,9 +130,11 @@ pub(crate) async fn record(
 /// Logs a change made in the browser to `holder`, such as setting up a service account or issuing it a token, as
 /// `action` with `arguments`, under the name of `by`, who made it.
 ///
-/// Whoever reads the log then sees what happened to an account that otherwise only acts through tokens. Keep secrets
-/// out of `arguments`. While MCP is [switched off](crate::endpoint) it writes nothing: the package records nothing
-/// then.
+/// Whoever reads the log then sees what happened to an account that otherwise only acts through tokens. The log keeps
+/// `arguments` as it keeps a tool's: without the fields named as secrets, the shared ones and those of
+/// [`secret_fields`](crate::McpAccessServiceProvider::secret_fields), at any depth, long texts shortened and all of it
+/// at most 4 KiB. Without a schema, nothing else is known to be secret: keep other secrets out of `arguments`. While MCP
+/// is [switched off](crate::endpoint) it writes nothing: the package records nothing then.
 ///
 /// # Errors
 ///
@@ -147,12 +149,13 @@ pub async fn record_from_browser(
         return Ok(());
     }
     let made_by = Holder::of(by)?;
+    let secrets = laravel::resolve::<SecretFields>().await?;
     create!(McpAction {
         holder_type: holder.holder_kind(),
         holder_id: Holder::of(holder)?.id,
         holder_name: holder.holder_name(),
         tool: action.to_owned(),
-        arguments: Json(arguments),
+        arguments: Json(loggable_without_schema(&arguments, &secrets)),
         outcome: Outcome::Done,
         by_type: Some(made_by.kind),
         by_id: Some(made_by.id),
@@ -260,8 +263,24 @@ pub(crate) fn loggable(schema: &serde_json::Map<String, Value>, arguments: &Valu
             (name.clone(), shortened(value, secret, secrets, &schema, &field))
         })
         .collect();
-    let kept = Value::Object(kept);
 
+    within_size(Value::Object(kept))
+}
+
+/// The arguments of a change made in the browser as the log keeps them: as a tool's, but with no schema to say which
+/// fields there are or which of them are `writeOnly`, so only the names of secrets count.
+fn loggable_without_schema(arguments: &Value, secrets: &SecretFields) -> Value {
+    within_size(shortened(
+        arguments,
+        false,
+        secrets,
+        &Schema { root: &Value::Null },
+        &[],
+    ))
+}
+
+/// `kept`, or a note of its size when it is larger than [`LARGEST_ENTRY`], so a client can't fill the log.
+fn within_size(kept: Value) -> Value {
     let size = kept.to_string().len();
     if size > LARGEST_ENTRY {
         return json!({ "[too large]": format!("{size} bytes") });
@@ -300,6 +319,16 @@ impl<'a> Schema<'a> {
                     .chain(patterned)
             })
             .collect()
+    }
+
+    /// Whether one of `schemas` names the field `name` in its `properties`: a field of a record, not a key of a map.
+    fn names(&self, schemas: &[&'a Value], name: &str) -> bool {
+        self.branches(schemas).into_iter().any(|schema| {
+            schema
+                .get("properties")
+                .and_then(|properties| properties.get(name))
+                .is_some()
+        })
     }
 
     /// The schemas of the items of a list that follows `schemas`.
@@ -362,20 +391,27 @@ impl<'a> Schema<'a> {
 }
 
 // Within a secret, only `true`, `false` and `null` stay: a switch such as `password_reset` is never secret itself, and
-// the log should still tell whether it went on or off.
+// the log should still tell whether it went on or off. So do the names of the fields its schema names; any other key,
+// such as a map's, which may be an address or a code itself, is numbered instead.
 fn shortened(value: &Value, secret: bool, secrets: &SecretFields, schema: &Schema<'_>, follows: &[&Value]) -> Value {
     match value {
         Value::String(_) | Value::Number(_) if secret => Value::String(REMOVED.to_owned()),
-        Value::Object(fields) => Value::Object(
-            fields
-                .iter()
-                .map(|(name, value)| {
-                    let field = schema.property(follows, name);
-                    let secret = secret || secrets.hide(name) || schema.is_write_only(&field);
-                    (without_nul(name), shortened(value, secret, secrets, schema, &field))
-                })
-                .collect(),
-        ),
+        Value::Object(fields) => {
+            let mut unnamed = 0;
+            let mut kept = serde_json::Map::new();
+            for (name, value) in fields {
+                let field = schema.property(follows, name);
+                let field_is_secret = secret || secrets.hide(name) || schema.is_write_only(&field);
+                let shown_name = if secret && !schema.names(follows, name) {
+                    unnamed += 1;
+                    format!("{REMOVED} {unnamed}")
+                } else {
+                    without_nul(name)
+                };
+                kept.insert(shown_name, shortened(value, field_is_secret, secrets, schema, &field));
+            }
+            Value::Object(kept)
+        }
         Value::Array(items) => {
             let item = schema.items(follows);
             Value::Array(
@@ -487,14 +523,18 @@ mod tests {
                 "API_KEY": "[removed]",
                 "password_reset": false,
                 "keyboard": "de",
-                "login": { "token": "[removed]", "secret": { "value": "[removed]", "kept": true }, "name": "Ada" },
+                "login": {
+                    "token": "[removed]",
+                    "secret": { "[removed] 1": "[removed]", "[removed] 2": true },
+                    "name": "Ada",
+                },
                 "user": { "recovery_codes": ["[removed]"], "client_secret": ["[removed]", "[removed]"] },
                 "apikey": "[removed]",
                 "oneTimeCode": "[removed]",
                 "otp": "[removed]",
                 "pin": "[removed]",
                 "pinned": true,
-                "credentials": { "user": "[removed]", "pass": "[removed]" },
+                "credentials": { "[removed] 1": "[removed]", "[removed] 2": "[removed]" },
                 "cookie": "[removed]",
                 "session_id": "[removed]",
                 "country": "DE",
@@ -671,6 +711,40 @@ mod tests {
                 "bank_account": "[removed]", "BANK_ACCOUNT": "[removed]", "Bank-Account": "[removed]",
                 "bank.account": "[removed]", "bank_accounts": "two",
             } })
+        );
+    }
+
+    #[test]
+    fn within_a_secret_only_the_fields_its_schema_names_keep_their_names() {
+        let schema = json!({ "properties": {
+            "codes": { "type": "object", "writeOnly": true, "additionalProperties": { "type": "string" } },
+            "login": { "writeOnly": true, "properties": { "user": {}, "password": {} } },
+            "tokens": {},
+        } })
+        .as_object()
+        .cloned()
+        .unwrap();
+
+        let logged = loggable(
+            &schema,
+            &json!({
+                "codes": { "ada@example.com": "1234", "bob@example.com": { "pin": "5678", "active": true } },
+                "login": { "user": "ada", "password": "secret", "ada@example.com": "x" },
+                "tokens": { "ada@example.com": "tok_1" },
+            }),
+            &SecretFields::new(["token"]),
+        );
+
+        assert_eq!(
+            logged,
+            json!({
+                "codes": {
+                    "[removed] 1": "[removed]",
+                    "[removed] 2": { "[removed] 1": "[removed]", "[removed] 2": true },
+                },
+                "login": { "user": "[removed]", "password": "[removed]", "[removed] 1": "[removed]" },
+                "tokens": { "[removed] 1": "[removed]" },
+            })
         );
     }
 

@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
+- Within a secret argument, a key its schema doesn't name as a field, such as the key of a map, is logged as
+  `[removed] 1`, `[removed] 2` and so on instead of as it was sent: a map from addresses to codes kept its addresses
+  in the log. A secret object without a schema of its fields counts as such a map.
+- `record_from_browser` keeps its arguments as a tool call's are kept: without the fields named as secrets, by the
+  shared list and the application's `secret_fields`, at any depth, long texts shortened and at most 4 KiB. It stored
+  them as given.
 - The warning for a tool call that kept meeting other transactions logs the kind of the database's error, its
   SQLSTATE and MySQL error number, no longer the error itself, which names the statement and with it any value a tool
   wrote into the SQL.
