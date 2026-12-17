@@ -352,7 +352,7 @@ impl<U: McpHolder + 'static> Session<U> {
             })
             .await;
             match (&done, pauses.next()) {
-                (Err(error), Some(pause)) if is_a_conflict(error) => task::sleep(pause).await,
+                (Err(error), Some(pause)) if conflict_in(error).is_some() => task::sleep(pause).await,
                 _ => break done,
             }
         };
@@ -395,10 +395,14 @@ impl<U: McpHolder + 'static> Session<U> {
             return (to_value(&result), Outcome::Denied);
         }
 
-        if is_a_conflict(&error) {
+        if let Some(conflict) = conflict_in(&error) {
+            // The error itself names the statement, which may hold values written into it: the log keeps its kind.
             tracing::warn!(
                 attempts = PAUSES.len() + 1,
-                "an MCP tool's call kept meeting others at the same time: {error}"
+                kind = ?conflict.kind,
+                sqlstate = conflict.code.as_deref(),
+                mysql_errno = conflict.mysql_errno,
+                "an MCP tool's call kept meeting others at the same time"
             );
             return (self.notice(Notice::Conflict), Outcome::Failed);
         }
@@ -428,14 +432,14 @@ impl<U: McpHolder + 'static> Session<U> {
     }
 }
 
-/// Whether the database ended the call's transaction for a conflict with another at the same time: a deadlock, a
-/// serialization failure, a lock it waited for in vain, a row changed since it was read (MySQL and MariaDB) or a
-/// database busy or locked (SQLite). The same errors [`db::transaction_with_attempts`] runs again for.
-fn is_a_conflict(error: &laravel::Error) -> bool {
+/// The database's error, when it ended the call's transaction for a conflict with another at the same time: a
+/// deadlock, a serialization failure, a lock it waited for in vain, a row changed since it was read (MySQL and MariaDB)
+/// or a database busy or locked (SQLite). The same errors [`db::transaction_with_attempts`] runs again for.
+fn conflict_in(error: &laravel::Error) -> Option<&db::ServerError> {
     error
         .downcast_ref::<db::DatabaseError>()
         .and_then(db::DatabaseError::as_server_error)
-        .is_some_and(|server| {
+        .filter(|server| {
             matches!(
                 server.kind,
                 db::ErrorKind::Deadlock

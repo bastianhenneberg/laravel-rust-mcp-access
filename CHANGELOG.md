@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Security
+
+- The warning for a tool call that kept meeting other transactions logs the kind of the database's error, its
+  SQLSTATE and MySQL error number, no longer the error itself, which names the statement and with it any value a tool
+  wrote into the SQL.
+
 ## 0.11.1 – 2026-12-17
 
 ### Fixed

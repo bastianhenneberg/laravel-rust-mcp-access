@@ -1,6 +1,7 @@
 //! The upgrade from 0.1: the tokens and the log as 0.1 kept them, moved by the migration that makes them API tokens.
 
 mod common;
+mod warnings;
 
 #[path = "../database/migrations/2026_12_03_160000_create_mcp_actions_table.rs"]
 mod create_mcp_actions;
@@ -14,10 +15,9 @@ mod upgrade;
 #[path = "fixtures/mcp_tokens_become_api_tokens_0_2_2.rs"]
 mod upgrade_0_2_2;
 
-use std::fmt;
 use std::process::Command;
+use std::sync::Once;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, Once};
 
 use common::{Area, Overseers, User};
 use laravel::config::database::{ConnectionConfig, Source};
@@ -32,6 +32,7 @@ use laravel_rust_mcp_access::{Access, McpAction, Origin, Outcome, access_of, rea
 use laravel_rust_support::sha256_hex;
 use serde_json::Value;
 use tracing::subscriber::{DefaultGuard, Interest};
+use warnings::Warnings;
 
 /// The application after the upgrade, which still takes the tokens 0.1 issued. MySQL and MariaDB commit every change
 /// of a table at once, the test's transaction with it, so there it runs on a database of the test's own, which
@@ -233,49 +234,9 @@ async fn old_entry(holder: &User, token: Option<&OldToken>, source: &str, argume
         .await
 }
 
-/// The warnings the migrations log while it is the default subscriber; not the framework's, such as of a slow statement
-/// under load.
-#[derive(Clone, Default)]
-struct Warnings(Arc<Mutex<Vec<String>>>);
-
-impl Warnings {
-    fn logged(&self) -> Vec<String> {
-        self.0.lock().map_or_default(|lines| lines.clone())
-    }
-}
-
-impl tracing::Subscriber for Warnings {
-    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
-        true
-    }
-
-    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
-        tracing::span::Id::from_u64(1)
-    }
-
-    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
-
-    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
-
-    fn event(&self, event: &tracing::Event<'_>) {
-        let metadata = event.metadata();
-        if *metadata.level() != tracing::Level::WARN
-            || !metadata.target().starts_with(concat!(env!("CARGO_CRATE_NAME"), "::"))
-        {
-            return;
-        }
-        let mut fields = Vec::new();
-        event.record(&mut |field: &tracing::field::Field, value: &dyn fmt::Debug| {
-            fields.push(format!("{}={value:?}", field.name()));
-        });
-        if let Ok(mut lines) = self.0.lock() {
-            lines.push(fields.join(" "));
-        }
-    }
-
-    fn enter(&self, _: &tracing::span::Id) {}
-
-    fn exit(&self, _: &tracing::span::Id) {}
+/// The warnings the migrations of this test log; not the framework's, such as of a slow statement under load.
+fn migration_warnings() -> Warnings {
+    Warnings::from(concat!(env!("CARGO_CRATE_NAME"), "::"))
 }
 
 /// Makes `warnings` this thread's subscriber until the guard drops.
@@ -367,7 +328,7 @@ fn a_capture_sees_a_warning_another_thread_reached_first() {
     if !alone("a_capture_sees_a_warning_another_thread_reached_first") {
         return;
     }
-    let warnings = Warnings::default();
+    let warnings = migration_warnings();
     let listening = capturing(&warnings);
 
     std::thread::spawn(warn_of_a_change).join().unwrap();
@@ -434,7 +395,7 @@ async fn tokens_of_0_1_keep_working_as_api_tokens_with_the_same_reach(app: Appli
     revoked(&gone).await?;
 
     // A run that rolls back changes nothing, so it warns of nothing, while the same capture sees the next run's.
-    let warnings = Warnings::default();
+    let warnings = migration_warnings();
     let listening = capturing(&warnings);
     if undoes_table_changes(db::default_connection()?.driver()) {
         upgrade_rolled_back().await;

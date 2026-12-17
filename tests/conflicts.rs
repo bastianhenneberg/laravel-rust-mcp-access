@@ -13,6 +13,7 @@
     reason = "this binary builds an application with a tool of its own and needs few of the shared helpers"
 )]
 mod common;
+mod warnings;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -25,6 +26,7 @@ use laravel::task;
 use laravel::testing::prelude::*;
 use laravel_rust_mcp_access::{Access, Called, Effect, McpAction, McpRequest, Outcome, Tool, schema};
 use serde_json::{Map, Value};
+use warnings::Warnings;
 
 /// The beginning of the name of the test's own database, next to the one at `DATABASE_URL`.
 const PREFIX: &str = "mcp_access_conflicts_";
@@ -166,6 +168,8 @@ fn on_the_test_database() -> Application {
 async fn calls_that_hold_each_other_up_run_again_until_done_or_told_to_try_again(
     _app: Application,
 ) -> laravel::Result<()> {
+    let warnings = Warnings::from("laravel_rust_mcp_access::");
+    tracing::subscriber::set_global_default(warnings.clone())?;
     let driver = db::default_connection()?.driver();
     drop_the_databases_runs_left(driver).await?;
     make_the_test_database(driver).await?;
@@ -200,6 +204,19 @@ async fn calls_that_hold_each_other_up_run_again_until_done_or_told_to_try_again
         };
         assert_eq!((answer.as_str(), *runs), (expected, times), "{failure} on {driver:?}");
     }
+    // Each call that kept meeting conflicts is in the log with the kind of the database's error, not its text, which
+    // names the statement.
+    let warned = warnings.logged();
+    let conflicts: Vec<_> = warned
+        .iter()
+        .filter(|line| line.contains("kept meeting others at the same time"))
+        .collect();
+    assert_eq!(conflicts.len(), failed.len() - 1, "on {driver:?}: {warned:#?}");
+    for line in conflicts {
+        assert!(line.contains("kind="), "{line}");
+        assert!(!line.contains("RAISE") && !line.contains("CALL"), "{line}");
+    }
+
     let mut done = vec![Outcome::Done; 20];
     done.extend(failed.iter().map(|_| Outcome::Failed));
     assert_eq!(outcomes, done);
