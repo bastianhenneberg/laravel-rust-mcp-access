@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## 0.11.3 – 2026-12-18
 
+### Documentation
+
+- The README is short: what the package does, a quick start, what happens when Laravel for Rust ships an MCP server, its
+  status and a screenshot, with a note at the top that this is a community package, not made by Laravel. The reference
+  moved to the guide on docs.rs (`docs/guide.md`, the crate documentation), whose examples compile as doctests; the
+  steps for an update are in [UPGRADING.md](UPGRADING.md).
+- The crate metadata links the documentation and says it is a community package.
+- The quick start first names what the package needs, with Laravel for Rust 0.4 and Rust 1.99, and its steps run in
+  the order shown.
+
 ### Security
 
 - Requires `laravel-rust-api-tokens` 0.7.2 or newer, with its fix that keeps a presented token's secret out of debug
