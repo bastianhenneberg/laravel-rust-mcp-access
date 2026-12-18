@@ -89,7 +89,7 @@ of failing; a tool names its own secret arguments; and a refusal tells the clien
 
 ### Upgrading
 
-See [Upgrading from 0.9](README.md#upgrading-from-09) in the README: `may_reach` takes a `Reach`, `resource` takes
+See [From 0.9 to 0.10](UPGRADING.md#from-09-to-010) in UPGRADING.md: `may_reach` takes a `Reach`, `resource` takes
 the issuer, translate `mcp-access.conflict`, and move what a writing tool does outside the database into
 `db::after_commit`.
 
@@ -157,7 +157,7 @@ resource tokens are bound to no longer follows the host a request names.
 
 ### Upgrading
 
-See [Upgrading from 0.8](README.md#upgrading-from-08) in the README: raise to `0.9` with laravel-rust-api-tokens
+See [From 0.8 to 0.9](UPGRADING.md#from-08-to-09) in UPGRADING.md: raise to `0.9` with laravel-rust-api-tokens
 `0.6`, translate `mcp-access.needs_write`, give a `match` on the package's enums an arm for later variants, and sign
 clients in again whose tokens were bound to another host than `APP_URL`'s.
 
@@ -575,7 +575,7 @@ public API, so a new major version of ts-rs will come with a new minor version o
 
 ## 0.2.0 – 2026-12-05
 
-MCP clients sign in with API tokens of `laravel-rust-api-tokens` now; the package keeps no tokens of its own. The README's "Upgrading from 0.1" lists every step.
+MCP clients sign in with API tokens of `laravel-rust-api-tokens` now; the package keeps no tokens of its own. [UPGRADING.md](UPGRADING.md#from-01-to-02) lists every step.
 
 ### Changed
 
@@ -597,7 +597,7 @@ MCP clients sign in with API tokens of `laravel-rust-api-tokens` now; the packag
 
 ### Added
 
-- The migration `mcp_tokens_become_api_tokens`: every token of 0.1 keeps working as the API token with the same id and hash, marked as issued without a checksum, so that with `accept_tokens_without_checksum` it and no other token may come without one; its areas are its abilities; one that never expired works for 365 days from the migration, counted in a warning in the log once the migration has committed. A token whose id an API token already has can't move and is counted in the log, too. On PostgreSQL no new token gets the id of an old one, revoked ones included; the upgrade is made for PostgreSQL, see the README's limitations for MySQL and SQLite. Entries made in the browser keep who made them, and one that kept no one stays without.
+- The migration `mcp_tokens_become_api_tokens`: every token of 0.1 keeps working as the API token with the same id and hash, marked as issued without a checksum, so that with `accept_tokens_without_checksum` it and no other token may come without one; its areas are its abilities; one that never expired works for 365 days from the migration, counted in a warning in the log once the migration has committed. A token whose id an API token already has can't move and is counted in the log, too. On PostgreSQL no new token gets the id of an old one, revoked ones included; the upgrade is made for PostgreSQL, see the guide's limitations for MySQL and SQLite. Entries made in the browser keep who made them, and one that kept no one stays without.
 - `McpHolder::may_reach`, `WRITE`, `abilities::<A>()`, `Access`, `offered_to`, `reaches`, `access_of`, `is_connected`, `WRITE_CLOSED` (`mcp_access_write_closed` in `MESSAGES`), `Notice`, `Origin`, `InvalidHolder`, `schema`.
 - The application doesn't boot with two areas or two tools of one name.
 
@@ -624,7 +624,7 @@ MCP clients sign in with API tokens of `laravel-rust-api-tokens` now; the packag
 
 ### Security
 
-- Failed tokens sent at once no longer pass the limit of 30 a minute per address. At most 100 tokens from one address are now looked up at once; more at the same moment get `429`, working ones too. A working token gives its place back when its lookup ends and a failed one keeps it, so a burst of guesses stops after about 100 lookups, and once 30 have failed nothing more is looked up. Clients that send in parallel from one address, such as agents or integrations behind a NAT or a company proxy, get in up to 100 at once and should stay below that, or raise it with `max_lookups_at_once`. When more arrive at once than the cache can hand out places for, those left without one, or whose failure can't be counted for the same reason, get `429` with `Retry-After: 1`, not an error. This uses the framework's `laravel-rust-cache` directly, for its `Bucket` that gives a place back, with the same requirement as `laravel-rust`, so it is the framework's own copy (see Limitations in the README). Every failure counts, so guesses that slip in a few at a time are held to 30 a minute too, and after a burst an address waits about two seconds for each failure over the limit.
+- Failed tokens sent at once no longer pass the limit of 30 a minute per address. At most 100 tokens from one address are now looked up at once; more at the same moment get `429`, working ones too. A working token gives its place back when its lookup ends and a failed one keeps it, so a burst of guesses stops after about 100 lookups, and once 30 have failed nothing more is looked up. Clients that send in parallel from one address, such as agents or integrations behind a NAT or a company proxy, get in up to 100 at once and should stay below that, or raise it with `max_lookups_at_once`. When more arrive at once than the cache can hand out places for, those left without one, or whose failure can't be counted for the same reason, get `429` with `Retry-After: 1`, not an error. This uses the framework's `laravel-rust-cache` directly, for its `Bucket` that gives a place back, with the same requirement as `laravel-rust`, so it is the framework's own copy (see Limitations in the guide). Every failure counts, so guesses that slip in a few at a time are held to 30 a minute too, and after a burst an address waits about two seconds for each failure over the limit.
 - A request with more than one `Authorization` header gets `401`: which one counted was the first, while a proxy in between may have read another.
 - The log names who made a change in the browser only for entries made there (`record_from_browser`). A tool with an argument `by`, called through a token, could put any name there.
 - `issue` checks the token's name as the pages show it: trimmed, not empty, at most 255 characters, without control or format characters, without any character Unicode marks as default ignorable, such as the combining grapheme joiner (U+034F), variation selectors (U+FE0F) or the Hangul fillers, and without line or paragraph separators (U+2028, U+2029) or the blank braille pattern (U+2800) (`NAME_INVISIBLE`): such a name could hide in it, turn it around on the administrator's page, or look empty or like another one. Zero-width joiners and non-joiners stay allowed, as emoji and some scripts need them. A name with an emoji that carries U+FE0F, such as ❤️, is refused, too. The console's `mcp-access:issue-token` took any name.

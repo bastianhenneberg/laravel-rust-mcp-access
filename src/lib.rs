@@ -1,15 +1,22 @@
 //! MCP for Laravel for Rust applications, where every client signs in with an API token that acts as its holder.
 //!
-//! Early release: the API may still change before 1.0. Versions follow semver, so a change that breaks your code
-//! comes with a new minor version (0.x) and a note in CHANGELOG.md. It is already in use in a real application.
-//! Report vulnerabilities privately as described in [SECURITY.md].
+//! This is a community package. It is not made, maintained or endorsed by Laravel.
 //!
+//! Early and moving with Laravel for Rust (0.x). A minor version can break your code; every break is listed in the
+//! [CHANGELOG] with the steps to upgrade. Security fixes go to the latest minor version: report a vulnerability
+//! privately as described in [SECURITY.md].
+//!
+//! [CHANGELOG]: https://github.com/bastianhenneberg/laravel-rust-mcp-access/blob/main/CHANGELOG.md
 //! [SECURITY.md]: https://github.com/bastianhenneberg/laravel-rust-mcp-access/blob/main/SECURITY.md
 //!
 //! A token never does more than its holder: it reaches only the [areas](McpArea) its owner chose and still may reach
 //! and grant, and among those only what the holder may do there themselves, which the application decides through
 //! [`McpHolder`]. Each [`Tool`] does what a page of the application does, through the same code. The tokens are
 //! those of `laravel-rust-api-tokens`, which issues, checks and limits them.
+//!
+//! The sections below set the package up step by step and then say what it does, in detail.
+//!
+#![doc = include_str!("../docs/guide.md")]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(
     missing_docs,
@@ -365,8 +372,7 @@ pub fn settings_routes(route: &mut Router) {
         });
 }
 
-// The README's examples need an application, so they compile without running, and show the pages too, so they
-// compile with `ui` on, as CI's test with every feature does.
+// The README's example needs an application, so it compiles without running.
 #[doc = include_str!("../docs/readme-examples.md")]
-#[cfg(all(doctest, feature = "ui"))]
+#[cfg(doctest)]
 struct ReadmeExamples;
