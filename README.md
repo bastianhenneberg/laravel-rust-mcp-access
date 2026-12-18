@@ -12,10 +12,12 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 
 [Deutsch](README.de.md)
 
+![The MCP log: which token changed what, with the arguments it was given](https://raw.githubusercontent.com/bastianhenneberg/laravel-rust-mcp-access/main/docs/images/mcp-log.png)
+
 - **A token is its holder.** It reaches only the areas its owner chose, and in those only what the holder may do
   there, asked on every request: take a permission away and their tokens lose it at once.
-- **Tools are your pages.** Each tool runs the same code and policy as a page of your application. Its arguments'
-  schema comes from their type, and what doesn't fit is named field by field.
+- **Tools can reuse your pages' code.** A tool can call the same code and policy as a page of your application. Its
+  arguments' schema comes from their type, and what doesn't fit is named field by field.
 - **Every call that changes something is logged**, without passwords, keys and other secrets.
 - **Switches** for MCP as a whole, and for each area: on, reading only or off.
 - **Tokens of [`laravel-rust-api-tokens`](https://crates.io/crates/laravel-rust-api-tokens)**: hashed, with an expiry
@@ -28,10 +30,12 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 
 ## Quick start
 
-Laravel for Rust 0.4 · Rust 1.99. You need a database driver and the framework's `features` table
-(`laravel::feature::table!()`), which a new application doesn't have, `laravel-rust-api-tokens` 0.7 and `schemars` 1;
-for the pages (`ui`), Inertia with React, `laravel-rust-wayfinder` 0.4 with its provider, and the shadcn/ui components
-`laravel mcp-access:ui` names.
+Laravel for Rust 0.4 · Rust 1.99. You need a database driver, the framework's `features` table
+(`laravel::feature::table!()`), which a new application doesn't have, `laravel-rust-api-tokens` 0.7, `schemars` 1, and a
+user model that implements `HasApiTokens` and `McpHolder`: who may use tokens, and which areas they reach. For the
+pages (`ui`) you need Inertia with React, `laravel-rust-wayfinder` 0.4 with its provider, the shadcn/ui components
+`laravel mcp-access:ui` names, and a `DataTable` component of your own, handed to the pages with
+`<McpAccessUi DataTable={…}>`; run `laravel mcp-access:ui` and `laravel wayfinder:generate` before migrating.
 
 ```sh
 cargo add laravel-rust-mcp-access laravel-rust-api-tokens schemars
@@ -66,7 +70,7 @@ laravel migrate
 The [guide on docs.rs](https://docs.rs/laravel-rust-mcp-access) sets everything up step by step: areas, holders, tools,
 the log, the pages and signing in through OAuth. [UPGRADING.md](UPGRADING.md) has the steps from each earlier version.
 
-## When Laravel ships it
+## If Laravel for Rust ships an MCP server
 
 Laravel for Rust 0.4 has no MCP server. A proposal that adds one,
 [laravel/rust-framework#1142](https://github.com/laravel/rust-framework/pull/1142), is open; what it brings is settled
