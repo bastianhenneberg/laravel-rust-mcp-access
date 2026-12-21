@@ -195,6 +195,45 @@ async fn anyone_else_sees_and_revokes_only_their_own(app: Application) -> larave
 }
 
 #[laravel::test(app = common::create)]
+async fn seeing_only_ones_own_leaves_out_another_kind_of_holder_with_the_same_key(
+    app: Application,
+) -> laravel::Result<()> {
+    let bob = User::named("Bob").await?;
+    token_of(&bob).await?;
+    let mut robots = ApiToken::query().find_or_fail(token_of(&bob).await?).await?;
+    update!(robots {
+        holder_type: "robot".to_owned()
+    })
+    .await?;
+    logged(&bob, json!({ "body": "Milk" })).await?;
+    let mut robots_call = logged(&bob, json!({ "body": "Oil" })).await?;
+    update!(robots_call {
+        holder_type: "robot".to_owned()
+    })
+    .await?;
+
+    app.get("/oversight/mcp/tokens")
+        .header("accept", "application/json")
+        .acting_as(&bob)
+        .await
+        .assert_json_count_at("tokens", 1)
+        .assert_json_path("tokens.0.holder.name", "Bob");
+    app.get("/oversight/mcp/actions")
+        .header("accept", "application/json")
+        .acting_as(&bob)
+        .await
+        .assert_json_count_at("actions", 1)
+        .assert_json_path("actions.0.arguments", json!({ "body": "Milk" }));
+    app.delete(format!("/oversight/mcp/tokens/{}", robots.id))
+        .header("accept", "application/json")
+        .acting_as(&bob)
+        .await
+        .assert_status(404);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn revoking_what_one_may_see_but_not_change_is_forbidden(app: Application) -> laravel::Result<()> {
     let olga = admin("Olga").await?;
     let bob = admin("Bob").await?;
