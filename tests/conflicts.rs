@@ -15,8 +15,9 @@
 mod common;
 mod warnings;
 
-use std::sync::Arc;
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::{Area, Note, User};
@@ -44,9 +45,16 @@ fn database_url_named(url: &str, name: &str) -> String {
     format!("{server}/{name}{parameters}")
 }
 
-/// Changes the note `first` and then the note `second`, a moment apart, after reading both, as a tool reads what it
-/// is asked to change before it changes it.
+/// Changes the note `first` and then the note `second`, after reading both, as a tool reads what it is asked to
+/// change before it changes it. Where the database locks rows, it changes `second` only once another call holds it,
+/// so the two calls of a pair always hold each other up.
 struct ChangeTwoNotes;
+
+/// How often [`ChangeTwoNotes`] ran, again runs included.
+static CHANGES: AtomicUsize = AtomicUsize::new(0);
+
+/// The notes a call of [`ChangeTwoNotes`] changed first, and so holds until it commits.
+static HELD: Mutex<BTreeSet<i64>> = Mutex::new(BTreeSet::new());
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 struct TwoNotes {
@@ -77,16 +85,40 @@ impl Tool<User> for ChangeTwoNotes {
 
     fn call<'a>(&'a self, _: &'a User, arguments: Value, _: &'a McpRequest) -> Called<'a> {
         Box::pin(async move {
+            CHANGES.fetch_add(1, Ordering::SeqCst);
             let notes: TwoNotes = serde_json::from_value(arguments)?;
             let mut first = Note::find_or_fail(notes.first).await?;
             let mut second = Note::find_or_fail(notes.second).await?;
 
             update!(first { body: "changed" }).await?;
-            task::sleep(Duration::from_millis(50)).await;
+            if db::default_connection()?.driver() != Driver::Sqlite {
+                held(notes.first);
+                wait_until_held(notes.second).await;
+            }
             update!(second { body: "changed" }).await?;
 
             Ok(json!({ "changed": [notes.first, notes.second] }))
         })
+    }
+}
+
+fn held(note: i64) {
+    HELD.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(note);
+}
+
+/// Waits, at most ten seconds, until another call holds `note`. One that runs again finds it held at once.
+async fn wait_until_held(note: i64) {
+    for _ in 0..1000 {
+        if HELD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(&note)
+        {
+            return;
+        }
+        task::sleep(Duration::from_millis(10)).await;
     }
 }
 
@@ -184,8 +216,11 @@ async fn calls_that_hold_each_other_up_run_again_until_done_or_told_to_try_again
         outcomes,
     } = answered?;
 
-    // In each pair, the database ends one of the two, which runs again once the other is done.
+    // In each pair, the database ends one of the two, which runs again once the other is done. SQLite locks the whole
+    // database at the first change, so there the second call of a pair waits and never meets the first.
     assert_eq!(changed.len(), 20);
+    let runs = if driver == Driver::Sqlite { 20 } else { 30 };
+    assert_eq!(CHANGES.load(Ordering::SeqCst), runs, "on {driver:?}");
     assert!(
         changed.iter().all(|answer| answer.starts_with(r#"{"changed""#)),
         "on {driver:?}: {changed:#?}"
