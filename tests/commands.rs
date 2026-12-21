@@ -30,7 +30,7 @@ async fn a_token_from_the_api_tokens_command_reaches_its_areas(app: Application)
 async fn mcp_is_switched_off(app: Application) -> laravel::Result<()> {
     app.command("mcp-access:disable").await.assert_successful();
 
-    assert!(!McpSettings::current().await?.is_enabled());
+    assert!(!app.scope(McpSettings::current).await?.is_enabled());
 
     Ok(())
 }
@@ -46,8 +46,7 @@ async fn mcp_is_switched_on_again_with_its_areas_as_they_were(app: Application) 
     app.command("mcp-access:disable").await.assert_successful();
     app.command("mcp-access:enable").await.assert_successful();
 
-    // Settings are read once per request: this is the first read here.
-    let settings = McpSettings::current().await?;
+    let settings = app.scope(McpSettings::current).await?;
     assert!(settings.is_enabled());
     assert_eq!(settings.state(Area::Notes), AreaState::ReadOnly);
 
