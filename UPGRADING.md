@@ -3,6 +3,12 @@
 Each step raises this package by one minor version; going further, take them one after another. The
 [CHANGELOG](CHANGELOG.md) lists every change.
 
+## From 0.11 to 0.12
+
+Upgrade the application to laravel-rust 0.5 first, as its `docs/upgrade.md` describes, and raise this dependency to
+`0.12` together with laravel-rust-api-tokens `0.8`, with `ui` laravel-rust-wayfinder `0.5`, and laravel-rust-oauth
+`0.10` if you use it. The package's API is the same. With `ui`, run `laravel mcp-access:ui`, as after every update.
+
 ## From 0.10 to 0.11
 
 Raise this dependency to `0.11` together with laravel-rust `0.4`, laravel-rust-api-tokens `0.7`, with `ui`
