@@ -37,10 +37,10 @@ features = ["laravel-rust/database-postgres"]
 ignored-paths = ["tests/migrations/*.rs"]
 
 [dependencies]
-laravel-rust = { version = "0.4.0", default-features = false, features = ["database"] }
+laravel-rust = { version = "0.5.0", default-features = false, features = ["database"] }
 # The tokens MCP clients sign in with (MIT, the same author): issuing, the stored hash, the checks of a request's
 # token and their limits all live there, so MCP keeps no token logic of its own.
-laravel-rust-api-tokens = { version = "0.7.2", default-features = false }
+laravel-rust-api-tokens = { version = "0.8.0", default-features = false }
 # The official Rust SDK of the Model Context Protocol (Apache-2.0), for its message types only: the server is the
 # framework's route, so none of rmcp's transports or runtime come along.
 rmcp = { version = "3.15", default-features = false }
@@ -70,7 +70,7 @@ tracing = "0.1"
 ts-rs = { version = "12", optional = true, features = ["serde-json-impl"] }
 # The props of the pages as typed structs (MIT, the same author, the companion of the framework's Inertia):
 # `wayfinder:generate` writes their TypeScript into the application, which the pages read.
-laravel-rust-wayfinder = { version = "0.4.0", optional = true }
+laravel-rust-wayfinder = { version = "0.5.0", optional = true }
 
 [features]
 # The pages for tokens, the log and the settings, rendered with Inertia, and `laravel mcp-access:ui`. Without it the
@@ -81,7 +81,7 @@ ui = ["laravel-rust/inertia", "dep:laravel-rust-wayfinder", "typescript"]
 typescript = ["dep:ts-rs"]
 
 [dev-dependencies]
-laravel-rust = { version = "0.4.0", default-features = false, features = [
+laravel-rust = { version = "0.5.0", default-features = false, features = [
     "database",
     "database-postgres",
     "database-mysql",
@@ -96,7 +96,7 @@ tower = { version = "0.5", features = ["util"] }
 anyhow = "1"
 # The authorization server of the same author that `authorized_here` is for (MIT): a test has both name one issuer and
 # one resource under every host, as a client compares them.
-laravel-rust-oauth = "0.8.0"
+laravel-rust-oauth = "0.10.0"
 
 # Lint set of the Pragmatic Rust Guidelines (M-STATIC-VERIFICATION), plus the rules of AGENTS.md.
 [lints.rust]

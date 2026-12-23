@@ -1574,8 +1574,6 @@ async fn the_log_is_pruned_at_the_time_and_after_the_age_the_application_set(app
     Ok(())
 }
 
-// The scheduler runs a task deep in its own frames, which in a debug build take most of a test thread's 2 MiB: the
-// pruning has to run in a task of its own to get through.
 #[laravel::test(app = common::create)]
 async fn the_scheduler_prunes_the_log_when_it_is_due(app: Application) -> laravel::Result<()> {
     app.travel_to((laravel::now() + 1.days()).in_tz("UTC")?.start_of_day()? + 3.hours() + 41.minutes());
