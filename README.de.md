@@ -32,10 +32,10 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und be
 
 ## Schnellstart
 
-Laravel for Rust 0.4 · Rust 1.99. Du brauchst einen Datenbanktreiber, die Tabelle `features` des Frameworks
-(`laravel::feature::table!()`), die eine neue Anwendung nicht hat, `laravel-rust-api-tokens` 0.7, `schemars` 1 und ein
+Laravel for Rust 0.5 · Rust 1.99. Du brauchst einen Datenbanktreiber, die Tabelle `features` des Frameworks
+(`laravel::feature::table!()`), die eine neue Anwendung nicht hat, `laravel-rust-api-tokens` 0.8, `schemars` 1 und ein
 User-Model, das `HasApiTokens` und `McpHolder` implementiert: wer Tokens nutzen darf und welche Bereiche er erreicht.
-Für die Seiten (`ui`) brauchst du Inertia mit React, `laravel-rust-wayfinder` 0.4 mit seinem Provider, die
+Für die Seiten (`ui`) brauchst du Inertia mit React, `laravel-rust-wayfinder` 0.5 mit seinem Provider, die
 shadcn/ui-Komponenten, die `laravel mcp-access:ui` nennt, und eine eigene `DataTable`-Komponente, die die Seiten über
 `<McpAccessUi DataTable={…}>` bekommen; vor dem Migrieren laufen dann `laravel mcp-access:ui` und
 `laravel wayfinder:generate`.
@@ -76,7 +76,7 @@ Englisch): Bereiche, Inhaber, Werkzeuge, das Protokoll, die Seiten und die Anmel
 
 ## Falls Laravel for Rust einen MCP-Server mitbringt
 
-Laravel for Rust 0.4 hat keinen MCP-Server. Ein Vorschlag, der einen bringt,
+Laravel for Rust 0.5 hat keinen MCP-Server. Ein Vorschlag, der einen bringt,
 [laravel/rust-framework#1142](https://github.com/laravel/rust-framework/pull/1142), ist offen; was er bringt, steht erst
 fest, wenn er übernommen ist. Wird er übernommen, können der Endpunkt und das Protokoll auf den Server des Frameworks
 umziehen, und was das Framework nicht bringt, bleibt hier: Bereiche, Inhaber, für die Tokens handeln, das Protokoll

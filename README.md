@@ -30,10 +30,10 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 
 ## Quick start
 
-Laravel for Rust 0.4 · Rust 1.99. You need a database driver, the framework's `features` table
-(`laravel::feature::table!()`), which a new application doesn't have, `laravel-rust-api-tokens` 0.7, `schemars` 1, and a
+Laravel for Rust 0.5 · Rust 1.99. You need a database driver, the framework's `features` table
+(`laravel::feature::table!()`), which a new application doesn't have, `laravel-rust-api-tokens` 0.8, `schemars` 1, and a
 user model that implements `HasApiTokens` and `McpHolder`: who may use tokens, and which areas they reach. For the
-pages (`ui`) you need Inertia with React, `laravel-rust-wayfinder` 0.4 with its provider, the shadcn/ui components
+pages (`ui`) you need Inertia with React, `laravel-rust-wayfinder` 0.5 with its provider, the shadcn/ui components
 `laravel mcp-access:ui` names, and a `DataTable` component of your own, handed to the pages with
 `<McpAccessUi DataTable={…}>`; run `laravel mcp-access:ui` and `laravel wayfinder:generate` before migrating.
 
@@ -72,7 +72,7 @@ the log, the pages and signing in through OAuth. [UPGRADING.md](UPGRADING.md) ha
 
 ## If Laravel for Rust ships an MCP server
 
-Laravel for Rust 0.4 has no MCP server. A proposal that adds one,
+Laravel for Rust 0.5 has no MCP server. A proposal that adds one,
 [laravel/rust-framework#1142](https://github.com/laravel/rust-framework/pull/1142), is open; what it brings is settled
 only once it is merged. If it is merged, the endpoint and the protocol can move onto the framework's server, and
 what the framework doesn't bring stays here: areas, holders that tokens act for, the log and the pages. Such a move

@@ -1,11 +1,11 @@
 # Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.4 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switches
+- `laravel-rust` 0.5 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switches
   are kept
-- `laravel-rust-api-tokens` 0.7, set up as [its guide](https://docs.rs/laravel-rust-api-tokens) says, for the same
+- `laravel-rust-api-tokens` 0.8, set up as [its guide](https://docs.rs/laravel-rust-api-tokens) says, for the same
   holder type
-- With `ui`: `laravel-rust-wayfinder` 0.4 in the application, with its `WayfinderServiceProvider`, for the
+- With `ui`: `laravel-rust-wayfinder` 0.5 in the application, with its `WayfinderServiceProvider`, for the
   pages' types
 - `schemars` 1, to derive the schema of your tools' arguments
 - A `users` table, or whatever holds your tokens. PostgreSQL, MySQL 8.4, MariaDB 11.8 and SQLite are tested.
@@ -289,7 +289,7 @@ what the package tells a client (`Notice`, with keys such as `mcp-access.not_fou
 `mcp-access.needs_write`, the request to sign in again with writing) and validation messages. `Notice::ALL` lists one of
 each, for a test of yours that every one is translated. `mcp-access.try_again_in`, the time to wait, is a plural
 message: translate a notice with a `count()` by it, such as `trans_choice(notice.key(), count, ())` with
-`laravel-rust-localization` 0.7, which fills in `:count`
+`laravel-rust-localization` 0.8, which fills in `:count`
 (`{"one": "… in :count second.", "other": "… in :count seconds."}`).
 
 Log entries keep the holder's kind and key rather than a foreign key, so the log stays readable after an account is
