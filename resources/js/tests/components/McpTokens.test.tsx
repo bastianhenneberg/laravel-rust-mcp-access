@@ -219,6 +219,18 @@ describe.each(['de', 'en'])('MCP tokens (%s)', (locale) => {
         expect(within(dialog).getByText(t('area_closed'))).toBeTruthy();
     });
 
+    it('says why there is no new token for who may give it no area', () => {
+        renderSection({ ...mcp, areas: [] });
+
+        expect(screen.getByText(t('no_areas'))).toBeTruthy();
+        expect(screen.queryByRole('button', { name: t('new') })).toBeNull();
+
+        cleanup();
+        renderSection();
+        expect(screen.queryByText(t('no_areas'))).toBeNull();
+        expect(screen.getByRole('button', { name: t('new') })).toBeTruthy();
+    });
+
     it('says the tokens rest and offers no new one while MCP is switched off', () => {
         renderSection({ ...mcp, enabled: false });
 

@@ -29,6 +29,7 @@ const en = {
     'mcp-access.tokens.area_closed': 'Switched off for this installation for now.',
     'mcp-access.tokens.switched_off':
         'MCP is switched off for this installation. Your tokens rest until it is back on.',
+    'mcp-access.tokens.no_areas': 'You may give a token no area yet; ask an administrator.',
     'mcp-access.tokens.password': 'Your password',
     'mcp-access.tokens.cancel': 'Cancel',
     'mcp-access.tokens.create': 'Create token',
@@ -130,6 +131,7 @@ const de: Record<MessageKey, string> = {
     'mcp-access.tokens.area_closed': 'Für diese Installation gerade abgeschaltet.',
     'mcp-access.tokens.switched_off':
         'MCP ist für diese Installation abgeschaltet. Deine Tokens ruhen, bis es wieder an ist.',
+    'mcp-access.tokens.no_areas': 'Du darfst einem Token noch keinen Bereich geben; frag einen Administrator.',
     'mcp-access.tokens.password': 'Dein Passwort',
     'mcp-access.tokens.cancel': 'Abbrechen',
     'mcp-access.tokens.create': 'Token erstellen',

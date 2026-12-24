@@ -102,14 +102,16 @@ export function McpTokensSection({
                 </div>
             )}
             <McpTokenList tokens={mcp.tokens} />
-            {mcp.enabled ? (
+            {!mcp.enabled && <FieldDescription>{t('mcp-access.tokens.switched_off')}</FieldDescription>}
+            {mcp.enabled && mcp.areas.length === 0 && (
+                <FieldDescription>{t('mcp-access.tokens.no_areas')}</FieldDescription>
+            )}
+            {mcp.enabled && mcp.areas.length > 0 && (
                 <div>
                     <Button type="button" variant="outline" onClick={() => setCreating(true)}>
                         {t('mcp-access.tokens.new')}
                     </Button>
                 </div>
-            ) : (
-                <FieldDescription>{t('mcp-access.tokens.switched_off')}</FieldDescription>
             )}
             <CreateDialog mcp={mcp} open={creating} onClose={() => setCreating(false)} />
         </FormSection>
