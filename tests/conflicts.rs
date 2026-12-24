@@ -13,6 +13,8 @@
     reason = "this binary builds an application with a tool of its own and needs few of the shared helpers"
 )]
 mod common;
+#[expect(dead_code, reason = "nothing here has to wait until a statement waits for a lock")]
+mod own_database;
 mod warnings;
 
 use std::collections::BTreeSet;
@@ -21,29 +23,17 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::{Area, Note, User};
-use laravel::db::{self, AssertSqlSafe, Driver};
+use laravel::db::{self, Driver};
 use laravel::model::{create, update};
 use laravel::task;
 use laravel::testing::prelude::*;
 use laravel_rust_mcp_access::{Access, Called, Effect, McpAction, McpRequest, Outcome, Tool, schema};
+use own_database::run;
 use serde_json::{Map, Value};
 use warnings::Warnings;
 
-/// The beginning of the name of the test's own database, next to the one at `DATABASE_URL`.
+/// The beginning of the name of the test's own database.
 const PREFIX: &str = "mcp_access_conflicts_";
-
-/// The test's own database in this process.
-fn test_database() -> String {
-    format!("{PREFIX}{}", std::process::id())
-}
-
-/// `url` with the database `name` in place of its own; what follows the path, such as `?mode=rwc`, stays.
-fn database_url_named(url: &str, name: &str) -> String {
-    let (address, parameters) = url.split_at(url.find('?').unwrap_or(url.len()));
-    let server = address.rsplit_once('/').map_or(address, |(server, _)| server);
-
-    format!("{server}/{name}{parameters}")
-}
 
 /// Changes the note `first` and then the note `second`, after reading both, as a tool reads what it is asked to
 /// change before it changes it. Where the database locks rows, it changes `second` only once another call holds it,
@@ -185,13 +175,12 @@ fn beside_the_test_database() -> Application {
 /// The application on the test's database, each request on a connection of its own. What the limits count stays in
 /// the memory of this run.
 fn on_the_test_database() -> Application {
-    let url = std::env::var("DATABASE_URL").unwrap_or_default();
     common::configure_with_tools(
         |provider| provider,
         common::api_tokens(),
         || vec![Arc::new(ChangeTwoNotes), Arc::new(FailsEveryTime)],
     )
-    .with_env("DATABASE_URL", database_url_named(&url, &test_database()))
+    .with_env("DATABASE_URL", own_database::url(PREFIX))
     .with_env("CACHE_STORE", "memory")
     .create()
 }
@@ -203,13 +192,13 @@ async fn calls_that_hold_each_other_up_run_again_until_done_or_told_to_try_again
     let warnings = Warnings::from("laravel_rust_mcp_access::");
     tracing::subscriber::set_global_default(warnings.clone())?;
     let driver = db::default_connection()?.driver();
-    drop_the_databases_runs_left(driver).await?;
-    make_the_test_database(driver).await?;
+    own_database::drop_those_runs_left(driver, PREFIX).await?;
+    own_database::make(driver, PREFIX).await?;
 
     let app = on_the_test_database();
     let answered = app.scope(async || call_at_once(&app, driver).await).await;
     drop(app);
-    drop_the_test_database(driver).await?;
+    own_database::drop(driver, PREFIX).await?;
     let Answered {
         changed,
         failed,
@@ -364,107 +353,4 @@ async fn call(app: &Application, token: &str, tool: &str, arguments: Value) -> S
         .pointer("/result/content/0/text")
         .and_then(Value::as_str)
         .map_or_else(|| answer.to_string(), str::to_owned)
-}
-
-/// Makes the test's database: a file of its own next to the one at `DATABASE_URL` on SQLite, which it makes itself.
-async fn make_the_test_database(driver: Driver) -> laravel::Result<()> {
-    let database = test_database();
-    match driver {
-        Driver::Postgres => run(&format!(r#"CREATE DATABASE "{database}""#)).await,
-        Driver::MySql | Driver::MariaDb => run(&format!("CREATE DATABASE `{database}`")).await,
-        Driver::Sqlite => Ok(()),
-    }
-}
-
-/// Drops the test's database, and on SQLite its file with the files next to it.
-async fn drop_the_test_database(driver: Driver) -> laravel::Result<()> {
-    let database = test_database();
-    match driver {
-        Driver::Postgres => run(&format!(r#"DROP DATABASE IF EXISTS "{database}" WITH (FORCE)"#)).await,
-        Driver::MySql | Driver::MariaDb => run(&format!("DROP DATABASE IF EXISTS `{database}`")).await,
-        Driver::Sqlite => {
-            let url = std::env::var("DATABASE_URL").unwrap_or_default();
-            let own = database_url_named(&url, &database);
-            let file = own
-                .trim_start_matches("sqlite://")
-                .split('?')
-                .next()
-                .unwrap_or_default()
-                .to_owned();
-            for path in [file.clone(), format!("{file}-wal"), format!("{file}-shm")] {
-                if std::path::Path::new(&path).exists() {
-                    std::fs::remove_file(&path)?;
-                }
-            }
-            Ok(())
-        }
-    }
-}
-
-/// Drops the databases of earlier runs that panicked: those nobody is connected to, as a run at the same time on the
-/// same server is to its own. On SQLite, the run's own file, should a process of the same id have left one.
-async fn drop_the_databases_runs_left(driver: Driver) -> laravel::Result<()> {
-    let pattern = format!("{}%", PREFIX.replace('_', "\\_"));
-    let left: Vec<(String,)> = match driver {
-        Driver::Postgres => {
-            db::query!(
-                "SELECT datname FROM pg_database WHERE datname LIKE {pattern}
-                 AND datname NOT IN (SELECT datname FROM pg_stat_activity WHERE datname IS NOT NULL)"
-            )
-            .select_as()
-            .await?
-        }
-        Driver::MySql | Driver::MariaDb => {
-            db::query!(
-                "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME LIKE {pattern}
-                 AND SCHEMA_NAME NOT IN (SELECT DB FROM information_schema.PROCESSLIST WHERE DB IS NOT NULL)"
-            )
-            .select_as()
-            .await?
-        }
-        Driver::Sqlite => return drop_the_test_database(driver).await,
-    };
-    for (database,) in left.iter().filter(|(name,)| is_a_test_database(name)) {
-        match driver {
-            Driver::Postgres => run(&format!(r#"DROP DATABASE IF EXISTS "{database}""#)).await?,
-            _ => run(&format!("DROP DATABASE IF EXISTS `{database}`")).await?,
-        }
-    }
-
-    Ok(())
-}
-
-/// Whether `name` is a database this test made: its prefix and a process id, nothing a query could be made of.
-fn is_a_test_database(name: &str) -> bool {
-    name.strip_prefix(PREFIX)
-        .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|byte| byte.is_ascii_digit()))
-}
-
-/// Runs `sql`, a statement on a database's name, which no query can bind, or one MySQL doesn't prepare.
-async fn run(sql: &str) -> laravel::Result<()> {
-    db::default_connection()?
-        .query(AssertSqlSafe(sql.to_owned()))
-        .unprepared()
-        .await?;
-
-    Ok(())
-}
-
-#[test]
-fn the_database_is_named_in_the_url_without_losing_its_parameters() {
-    assert_eq!(
-        database_url_named("mysql://root:secret@db:3306/laravel?ssl-mode=disabled", "other"),
-        "mysql://root:secret@db:3306/other?ssl-mode=disabled"
-    );
-    assert_eq!(
-        database_url_named("sqlite:///tmp/mcp-access.sqlite?mode=rwc", "other"),
-        "sqlite:///tmp/other?mode=rwc"
-    );
-}
-
-#[test]
-fn only_a_prefix_and_a_process_id_name_a_test_database() {
-    assert!(is_a_test_database("mcp_access_conflicts_4242"));
-    assert!(!is_a_test_database("mcp_access_conflicts_"));
-    assert!(!is_a_test_database("mcp_access_conflicts_1; DROP DATABASE laravel"));
 }

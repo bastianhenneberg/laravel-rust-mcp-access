@@ -889,7 +889,10 @@ impl McpAdministration for Administration {
   it.
 - `may_name_without_tokens`, `kind_label`, `made_by` and `revoked` have defaults: a filter keeps a holder's name only
   while it holds a token, a holder has no kind next to its name, the log shows who changed something in the browser by
-  their name (`made_by` is asked once for every such person on a page), and nothing happens after revoking.
+  their name (`made_by` is asked once for every such person on a page), and nothing else happens on revoking.
+- `revoked` is called in the transaction that revokes, and only for what this request revoked: a log entry it writes is
+  stored with the revocation or not at all, and when it fails, the tokens keep working. Send a mail from
+  `db::after_commit` there.
 
 A holder appears in URLs and filters as `<kind>:<id>`, such as `user:5`; anything else doesn't parse, with
 `InvalidHolder`.

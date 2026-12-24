@@ -204,8 +204,11 @@ pub trait McpAdministration: Send + Sync + 'static {
         std::future::ready(Ok(HashMap::new()))
     }
 
-    /// After `admin` revoked tokens of `holder`, such as to note it in the log of a holder that works only through
-    /// tokens. By default nothing.
+    /// Called in the transaction in which `admin` revokes tokens of `holder`, such as to note it in the log of a
+    /// holder that works only through tokens: what it writes to the database is stored with the revocation or not at
+    /// all, and when it fails, the tokens keep working. Called only for tokens this request revoked, so of two
+    /// revoking the same token at once one is noted. Leave what a rollback can't take back, such as a mail, to
+    /// [`db::after_commit`]. By default nothing.
     fn revoked(
         &self,
         admin: &Self::Admin,

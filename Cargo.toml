@@ -40,7 +40,7 @@ ignored-paths = ["tests/migrations/*.rs"]
 laravel-rust = { version = "0.5.0", default-features = false, features = ["database"] }
 # The tokens MCP clients sign in with (MIT, the same author): issuing, the stored hash, the checks of a request's
 # token and their limits all live there, so MCP keeps no token logic of its own.
-laravel-rust-api-tokens = { version = "0.8.0", default-features = false }
+laravel-rust-api-tokens = { version = "0.9.0", default-features = false }
 # The official Rust SDK of the Model Context Protocol (Apache-2.0), for its message types only: the server is the
 # framework's route, so none of rmcp's transports or runtime come along.
 rmcp = { version = "3.15", default-features = false }

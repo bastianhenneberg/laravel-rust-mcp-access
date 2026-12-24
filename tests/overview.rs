@@ -260,6 +260,66 @@ async fn revoking_what_one_may_see_but_not_change_is_forbidden(app: Application)
     Ok(())
 }
 
+/// What the application noted of the revocations, in their order.
+async fn noted() -> laravel::Result<Vec<Value>> {
+    let actions = McpAction::query()
+        .filter(McpAction::tool.eq("tokens_revoke"))
+        .order_by(McpAction::id.asc())
+        .get()
+        .await?;
+
+    Ok(actions.into_iter().map(|action| action.arguments.0).collect())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_application_hears_of_what_was_revoked_and_of_nothing_else(app: Application) -> laravel::Result<()> {
+    let olga = admin("Olga").await?;
+    let ada = User::named("Ada").await?;
+    let first = token_of(&ada).await?;
+    token_of(&ada).await?;
+    token_of(&ada).await?;
+    let all = format!("/oversight/mcp/holders/user/{}/tokens", ada.id);
+
+    for path in [&format!("/oversight/mcp/tokens/{first}"), &all, &all] {
+        app.delete(path)
+            .header("accept", "application/json")
+            .acting_as(&olga)
+            .await
+            .assert_no_content();
+    }
+
+    assert_eq!(ApiToken::query().count().await?, 0);
+    // The last time there was nothing left to revoke.
+    assert_eq!(noted().await?, [json!({ "name": "Laptop" }), json!({ "count": 2 })]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn tokens_keep_working_when_the_application_cant_note_that_they_were_revoked(
+    app: Application,
+) -> laravel::Result<()> {
+    let unlogged = admin("Unlogged").await?;
+    let ada = User::named("Ada").await?;
+    let token = token_of(&ada).await?;
+
+    for path in [
+        format!("/oversight/mcp/tokens/{token}"),
+        format!("/oversight/mcp/holders/user/{}/tokens", ada.id),
+    ] {
+        app.delete(path)
+            .header("accept", "application/json")
+            .acting_as(&unlogged)
+            .await
+            .assert_status(500);
+    }
+
+    assert!(ApiToken::query().find(token).await?.is_some());
+    assert_eq!(noted().await?, Vec::<Value>::new());
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn a_holder_that_is_no_holder_is_not_found(app: Application) -> laravel::Result<()> {
     let olga = admin("Olga").await?;

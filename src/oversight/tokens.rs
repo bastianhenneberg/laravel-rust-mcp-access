@@ -367,27 +367,35 @@ async fn revocable(administration: &Administration, request: &Request, holder: H
     Ok(holder)
 }
 
-/// `DELETE /mcp/tokens/{api_token}`: the token stops working at once.
+/// `DELETE /mcp/tokens/{api_token}`: the token stops working at once, and the application hears of it in the same
+/// transaction.
+///
+/// A token someone else revoked at the same moment is gone as asked, and only the other is told of.
 ///
 /// # Errors
 ///
 /// `404` for a token whose holder the person asking may not learn of, `403` for one whose tokens they may not
-/// revoke.
+/// revoke. When [`McpAdministration::revoked`](super::McpAdministration::revoked) fails; the token keeps working then.
 pub async fn destroy(token: ApiToken, request: Request) -> laravel::Result<Response> {
     let administration = laravel::resolve::<Administration>().await?;
-    let holder = revocable(
-        &administration,
-        &request,
-        Holder::new(&token.holder_type, token.holder_id),
-    )
-    .await?;
+    Box::pin(db::transaction(async |_| {
+        // Whether they may is asked under the lock, so that a change waited for counts.
+        ApiToken::query()
+            .filter(ApiToken::id.eq(token.id))
+            .lock_for_update()
+            .first()
+            .await?;
+        let holder = Holder::new(&token.holder_type, token.holder_id);
+        let holder = revocable(&administration, &request, holder).await?;
 
-    let name = token.name.clone();
-    token.revoke().await?;
-    administration
-        .0
-        .revoked(&request, &holder, Revoked::Token(name))
-        .await?;
+        if token.clone().revoke().await? {
+            let revoked = Revoked::Token(token.name.clone());
+            administration.0.revoked(&request, &holder, revoked).await?;
+        }
+
+        Ok(())
+    }))
+    .await?;
 
     #[cfg(feature = "ui")]
     if !request.wants_json() {
@@ -397,18 +405,37 @@ pub async fn destroy(token: ApiToken, request: Request) -> laravel::Result<Respo
     Ok(laravel::http::NoContent.into_response())
 }
 
-/// `DELETE /mcp/holders/{kind}/{id}/tokens`: every token of the holder stops working at once.
+/// `DELETE /mcp/holders/{kind}/{id}/tokens`: every token of the holder stops working at once, and the application
+/// hears of it in the same transaction, if there were any.
 ///
 /// # Errors
 ///
-/// `404` for a holder the person asking may not learn of, `403` for one whose tokens they may not revoke.
+/// `404` for a holder the person asking may not learn of, `403` for one whose tokens they may not revoke. When
+/// [`McpAdministration::revoked`](super::McpAdministration::revoked) fails; the tokens keep working then.
 pub async fn revoke_all(Params((kind, id)): Params<(String, i64)>, request: Request) -> laravel::Result<Response> {
     let administration = laravel::resolve::<Administration>().await?;
     let holder = format!("{kind}:{id}").parse::<Holder>().ok().or_abort(404)?;
-    let holder = revocable(&administration, &request, holder).await?;
+    let count = Box::pin(db::transaction(async |_| {
+        // Whether they may is asked under the lock, so that a change waited for counts.
+        ApiToken::query()
+            .filter(ApiToken::holder_type.eq(holder.kind.as_str()))
+            .filter(ApiToken::holder_id.eq(holder.id))
+            .order_by(ApiToken::id)
+            .lock_for_update()
+            .get()
+            .await?;
+        let holder = revocable(&administration, &request, holder.clone()).await?;
 
-    let count = revoke_tokens_held_by(&holder).await?;
-    administration.0.revoked(&request, &holder, Revoked::All(count)).await?;
+        let count = revoke_tokens_held_by(&holder).await?;
+        if count > 0 {
+            administration.0.revoked(&request, &holder, Revoked::All(count)).await?;
+        }
+
+        Ok(count)
+    }))
+    .await?;
+    #[cfg(not(feature = "ui"))]
+    let _ = count;
 
     #[cfg(feature = "ui")]
     if !request.wants_json() {

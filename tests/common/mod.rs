@@ -16,7 +16,8 @@ use std::collections::HashMap;
 use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
 use laravel_rust_mcp_access::{
     Access, Asking, Called, Described, Effect, Holder, HolderIds, McpAccessServiceProvider, McpAdministration, McpArea,
-    McpHolder, McpRequest, NewToken, Notice, Reach, SwitchedOn, Tool, Visible, WRITE, issue, schema,
+    McpHolder, McpRequest, NewToken, Notice, Reach, Revoked, SwitchedOn, Tool, Visible, WRITE, issue,
+    record_from_browser, schema,
 };
 use serde_json::{Map, Value};
 
@@ -503,6 +504,22 @@ impl McpAdministration for Overseers {
 
     fn may_name_without_tokens(&self, admin: &User, _: &Holder) -> impl Future<Output = laravel::Result<bool>> + Send {
         std::future::ready(Ok(admin.is_admin))
+    }
+
+    /// Notes what was revoked in the log, and fails after that for the administrator called Unlogged.
+    async fn revoked(&self, admin: &User, holder: &Holder, revoked: Revoked) -> laravel::Result<()> {
+        let holder = User::query().find_or_fail(holder.id).await?;
+        let what = match revoked {
+            Revoked::Token(name) => json!({ "name": name }),
+            Revoked::All(count) => json!({ "count": count }),
+            _ => json!({}),
+        };
+        record_from_browser(admin, &holder, "tokens_revoke", what).await?;
+
+        if admin.name == "Unlogged" {
+            return Err(laravel::Error::msg("the log is closed"));
+        }
+        Ok(())
     }
 }
 
