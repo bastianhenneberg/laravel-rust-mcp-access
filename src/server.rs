@@ -360,7 +360,9 @@ impl<U: McpHolder + 'static> Session<U> {
         let failed = done.is_err();
         let (result, outcome) = self.answer(done);
         if failed {
-            audit::record(&self.user, self.request.token(), name, &logged, outcome)
+            // In a transaction, as the database runs a single write again when the connection breaks after it: the log
+            // would hold the call twice.
+            db::transaction(async |_| audit::record(&self.user, self.request.token(), name, &logged, outcome).await)
                 .await
                 .map_err(internal)?;
         }

@@ -133,8 +133,10 @@ pub(crate) async fn record(
 /// Whoever reads the log then sees what happened to an account that otherwise only acts through tokens. The log keeps
 /// `arguments` as it keeps a tool's: without the fields named as secrets, the shared ones and those of
 /// [`secret_fields`](crate::McpAccessServiceProvider::secret_fields), at any depth, long texts shortened and all of it
-/// at most 4 KiB. Without a schema, nothing else is known to be secret: keep other secrets out of `arguments`. While MCP
-/// is [switched off](crate::endpoint) it writes nothing: the package records nothing then.
+/// at most 4 KiB. Without a schema, nothing else is known to be secret: keep other secrets out of `arguments`. While
+/// MCP is [switched off](crate::endpoint) it writes nothing: the package records nothing then.
+///
+/// Call it in the transaction that makes the change, so that both are stored or neither is.
 ///
 /// # Errors
 ///
