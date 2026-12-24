@@ -719,12 +719,13 @@ applies `T`'s rules as a form would (rules that need a request, such as `current
 gets its rule's message, such as "The enabled field is required.", and a value its rules let through but its type can't
 take gets `ARGUMENTS_UNREADABLE` under that field. Arguments that aren't an object, `null` included, are refused by the
 protocol with `-32602` before any tool is looked up, so they tell nothing about which tools there are; leave `arguments`
-out for none. Errors become the client's answer: `404` as "not found", `403` as a missing permission, with the refusal's
-reason when it gives one, such as `abort_with(403, "Only the author may change this.")` or `Access::deny(…)`, when the
-framework shows a client the same words (never the context added on its way or a cause, whatever status the application
-gives the error), and the package's own words otherwise, `429` from `laravel::rate_limit` as how long to wait, in the
-text and as `structuredContent.retryAfter`, `InvalidInput` as the messages by field, anything else as an internal error,
-which is reported and not shown.
+out for none. Errors become the client's answer. A `4xx` turns the call away and is logged as denied, not reported: the
+client reads the reason it gives, such as `abort_with(409, "The invoice is paid already.")` or `Access::deny(…)`, when
+the framework shows a client the same words, never the context added on its way, a cause or an error of the database;
+without a reason it reads the package's words, `mcp-access.not_found` for `404`, `mcp-access.forbidden` for `403` and
+`mcp-access.refused` for any other. `429` from `laravel::rate_limit` tells how long to wait, in the text and as
+`structuredContent.retryAfter`, and `InvalidInput` the messages by field. Anything else, a `401` included, is an internal
+error, which is reported and not shown.
 
 A tool that reads answers at most 1 MiB, as JSON. A larger answer stays with the server, which logs a warning with the
 tool's name, and the client gets `mcp-access.too_large` in its place, which asks for less, such as with a filter or a

@@ -1014,6 +1014,49 @@ async fn a_refusal_tells_its_reason_and_nothing_a_developer_added(app: Applicati
     Ok(())
 }
 
+#[laravel::test(app = common::create)]
+async fn a_tool_that_cant_do_what_is_asked_says_why_and_nothing_of_the_database(
+    app: Application,
+) -> laravel::Result<()> {
+    let token = User::named("Ada")
+        .await?
+        .token(&[Area::Notes], Access::ReadWrite)
+        .await?;
+    let failed = "[mcp-access.failed] Something went wrong.";
+
+    for (body, text, outcome) in [
+        ("paid already", "The invoice is paid already.", Outcome::Denied),
+        ("conflict", "[mcp-access.refused] That can't be done.", Outcome::Denied),
+        ("gone for good", "That note was deleted.", Outcome::Denied),
+        ("hidden", "[mcp-access.not_found] Not found.", Outcome::Denied),
+        ("missing model", "[mcp-access.not_found] Not found.", Outcome::Denied),
+        ("taken", "[mcp-access.refused] That can't be done.", Outcome::Denied),
+        ("signed out", failed, Outcome::Failed),
+        ("boom", failed, Outcome::Failed),
+    ] {
+        let params = json!({ "name": "notes_add", "arguments": { "body": body } });
+        let answer = rpc(&app, &token, "tools/call", params).await;
+        if outcome == Outcome::Denied {
+            answer.assert_nothing_reported();
+        } else if body == "boom" {
+            answer.assert_reported::<std::io::Error>();
+        }
+        let refused = answer.json();
+        assert_eq!(refused.pointer("/result/isError"), Some(&json!(true)), "{body}");
+        assert_eq!(refused.pointer("/result/content/0/text"), Some(&json!(text)), "{body}");
+        for secret in ["/srv/app", "notes", "INSERT", "Note`"] {
+            assert!(!refused.to_string().contains(secret), "{body}: {refused}");
+        }
+        let logged = McpAction::query()
+            .order_by(McpAction::id.desc())
+            .first_or_fail()
+            .await?;
+        assert_eq!(logged.outcome, outcome, "{body}");
+    }
+
+    Ok(())
+}
+
 /// The holder's own words for a refusal that tells no reason of its own.
 const FORBIDDEN: &str = "[mcp-access.forbidden] You may not do that.";
 

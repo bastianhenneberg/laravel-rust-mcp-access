@@ -10,10 +10,12 @@ use crate::resource::NEEDS_WRITE;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Notice {
-    /// The tool answered `404`: what it was asked for isn't there, or not for this holder.
+    /// The tool answered `404` without a reason: what it was asked for isn't there, or not for this holder.
     NotFound,
-    /// The tool answered `403`: the holder may not do it.
+    /// The tool answered `403` without a reason: the holder may not do it.
     Forbidden,
+    /// The tool answered another `4xx` without a reason, such as `409`: it can't be done as asked.
+    Refused,
     /// Too many attempts, and how long to wait isn't known.
     TooManyAttempts,
     /// Too many attempts, and how long to wait: a plural message, to translate with its [`count`](Self::count) as
@@ -39,6 +41,7 @@ impl Notice {
     pub const ALL: &'static [Notice] = &[
         Notice::NotFound,
         Notice::Forbidden,
+        Notice::Refused,
         Notice::TooManyAttempts,
         Notice::TryAgainIn { seconds: 1 },
         Notice::Failed,
@@ -53,6 +56,7 @@ impl Notice {
         match self {
             Notice::NotFound => "mcp-access.not_found",
             Notice::Forbidden => "mcp-access.forbidden",
+            Notice::Refused => "mcp-access.refused",
             Notice::TooManyAttempts => "mcp-access.too_many_attempts",
             Notice::TryAgainIn { .. } => "mcp-access.try_again_in",
             Notice::Failed => "mcp-access.failed",
@@ -77,6 +81,7 @@ impl Notice {
         match self {
             Notice::NotFound => "Not found.".to_owned(),
             Notice::Forbidden => "You may not do that.".to_owned(),
+            Notice::Refused => "That can't be done.".to_owned(),
             Notice::TooManyAttempts => "Too many attempts. Try again in a moment.".to_owned(),
             Notice::TryAgainIn { seconds: 1 } => "Too many attempts. Try again in 1 second.".to_owned(),
             Notice::TryAgainIn { seconds } => format!("Too many attempts. Try again in {seconds} seconds."),
@@ -91,12 +96,12 @@ impl Notice {
         }
     }
 
-    /// The notice for a tool's error with `status`.
-    pub(crate) fn for_status(status: StatusCode) -> Self {
+    /// The notice for a tool that turned the call away with `status`, a `4xx`, and gave no reason.
+    pub(crate) fn for_refusal(status: StatusCode) -> Self {
         match status {
             StatusCode::NOT_FOUND => Notice::NotFound,
             StatusCode::FORBIDDEN => Notice::Forbidden,
-            _ => Notice::Failed,
+            _ => Notice::Refused,
         }
     }
 }

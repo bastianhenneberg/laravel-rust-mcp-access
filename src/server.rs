@@ -10,6 +10,7 @@ use laravel::axum::http::request::Parts;
 use laravel::config::app::App;
 use laravel::db;
 use laravel::feature;
+use laravel::model::ModelNotFound;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit, TooManyAttempts};
 use laravel::task;
@@ -407,22 +408,24 @@ impl<U: McpHolder + 'static> Session<U> {
             return (self.notice(Notice::Conflict), Outcome::Failed);
         }
 
-        if error.status() == StatusCode::FORBIDDEN {
-            let answer = match reason_for_refusal(error) {
-                Some(reason) => to_value(&CallToolResult::error(vec![ContentBlock::text(reason)])),
-                None => self.notice(Notice::Forbidden),
-            };
-            return (answer, Outcome::Denied);
+        // Who calls was settled before the tool ran, so its `401` is a mistake of the tool's.
+        if error.status().is_client_error() && error.status() != StatusCode::UNAUTHORIZED {
+            return (self.refusal(error), Outcome::Denied);
         }
 
-        let notice = Notice::for_status(error.status());
-        let outcome = if notice == Notice::Failed {
-            laravel::report(error);
-            Outcome::Failed
-        } else {
-            Outcome::Denied
-        };
-        (self.notice(notice), outcome)
+        laravel::report(error);
+        (self.notice(Notice::Failed), Outcome::Failed)
+    }
+
+    /// The client's answer to a tool that turned the call away with a `4xx`: the reason it gave, or the holder's own
+    /// words for the status.
+    fn refusal(&self, error: laravel::Error) -> Value {
+        let notice = Notice::for_refusal(error.status());
+
+        match reason_for_refusal(error) {
+            Some(reason) => to_value(&CallToolResult::error(vec![ContentBlock::text(reason)])),
+            None => self.notice(notice),
+        }
     }
 
     /// The client's answer when the tool's result is left out: `notice` in the user's language.
@@ -453,21 +456,25 @@ fn conflict_in(error: &laravel::Error) -> Option<&db::ServerError> {
 /// The words a framework's policy uses when it says no without a reason of its own.
 const UNAUTHORIZED: &str = "This action is unauthorized.";
 
-/// Why a tool turned the call away: the message of the error itself, such as `abort_with(403, …)`, `Access::deny(…)`,
+/// Why a tool turned the call away: the message of the error itself, such as `abort_with(409, …)`, `Access::deny(…)`,
 /// `Error::new(403, …)` or a type's `#[status(403)]` gives it, without the context a developer added on its way and
 /// without its causes. Told only when the framework words the reason for a browser alike: an application may answer
 /// the refusal's type, or one inside it, with a status of its own, and then the framework words another reason, or in
 /// debug mode writes the error out whole, context and all. The context added here keeps that from ever passing for the
 /// error's own words. None as well when the reason says no more than the status, which the holder's own words say
-/// better.
+/// better, and when the words are the database's, which name a constraint, a table or a model.
 fn reason_for_refusal(error: laravel::Error) -> Option<String> {
     let error = error.context("an MCP tool turned the call away");
     let reason = without_context(&error)?;
+    let from_the_database = error.chain().any(|link| {
+        (link.is::<db::DatabaseError>() || link.is::<ModelNotFound>() || link.is::<db::RecordNotFound>())
+            && link.to_string() == reason
+    });
     let worded_alike = laravel::errors::public_message(&error) == reason;
     let says_only_the_status =
         reason.is_empty() || reason == UNAUTHORIZED || Some(reason.as_str()) == error.status().canonical_reason();
 
-    (worded_alike && !says_only_the_status).then_some(reason)
+    (worded_alike && !says_only_the_status && !from_the_database).then_some(reason)
 }
 
 /// The message of the error itself, without the context added to it: `error` writes that context first, each part

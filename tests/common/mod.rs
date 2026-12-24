@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use laravel::auth::{Authenticatable, RememberToken};
+use laravel::db::DatabaseError;
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::PasswordHash;
 #[cfg(feature = "ui")]
@@ -229,7 +230,9 @@ impl Tool<User> for ListNotes {
 /// `only the author`, `denied`, `denied, no reason` and `with context` as refusals with and without a reason,
 /// `wrapped`, `of its own status`, `refused in context`, `behind anyhow` and `closed today` as refusals caused by an
 /// error of the database, `busy` as a limit of one a minute, `crowded` as a `429` that doesn't say how long to wait,
-/// `boom` as a bug. A note `huge` answers with its body written out to more than 1 MiB.
+/// `paid already` and `conflict` as a `409` with and without a reason, `gone for good` as a `404` with one, `missing
+/// model` and `taken` as errors of the database with a `4xx`, `signed out` as a `401`, `boom` as a bug. A note `huge`
+/// answers with its body written out to more than 1 MiB.
 pub struct AddNote;
 
 /// The connection's error, which says what a client mustn't see.
@@ -356,6 +359,18 @@ impl Tool<User> for AddNote {
                         laravel::rate_limit::attempt("notes", laravel::rate_limit::Limit::per_minute(1)).await??;
                     }
                 }
+                "paid already" => {
+                    return Err(laravel::abort_with(409, "The invoice is paid already."))
+                        .context("invoice 7 at /srv/app/src/invoices.rs");
+                }
+                "conflict" => return Err(laravel::abort(409)),
+                "gone for good" => return Err(laravel::abort_with(404, "That note was deleted.")),
+                "missing model" => drop(Note::find_or_fail(note.id + 1000).await?),
+                "taken" => {
+                    let taken = "duplicate key value violates unique constraint \"notes_pkey\" of notes";
+                    return Err(laravel::Error::new(409, DatabaseError::Protocol(taken.to_owned())));
+                }
+                "signed out" => return Err(laravel::abort_with(401, "Sign in at /srv/app first.")),
                 "crowded" => return Err(laravel::abort(429)),
                 "boom" => return Err(std::io::Error::other("boom").into()),
                 "huge" => return Ok(json!({ "id": note.id, "body": "huge ".repeat(220 * 1024) })),
