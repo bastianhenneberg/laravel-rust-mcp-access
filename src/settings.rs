@@ -116,11 +116,6 @@ impl McpSettings {
         Self { enabled, areas }
     }
 
-    /// The stored state of each area switched away from on, by name, those of areas this build doesn't declare too.
-    pub(crate) fn into_areas(self) -> BTreeMap<String, AreaState> {
-        self.areas
-    }
-
     /// Stores the switches for every later request, all or none, and dispatches
     /// [`McpSettingsChanged`](crate::events::McpSettingsChanged) when they differ from what was stored.
     ///
@@ -128,18 +123,38 @@ impl McpSettings {
     ///
     /// When the feature store can't be read or written, or a listener of the event fails.
     pub async fn save(self) -> laravel::Result<()> {
-        let areas = serde_json::to_value(&self.areas)?;
-        db::transaction(async |_| {
-            let before = Self::current().await?;
+        self.store(None).await
+    }
+
+    /// Stores the switches as [`save`](Self::save) does, for the areas `declared` names: any other area is another
+    /// build's, and keeps the state stored for it. Read as on if it were dropped, it would open what was closed once a
+    /// build with it runs again.
+    pub(crate) async fn save_declared(self, declared: &Areas) -> laravel::Result<()> {
+        self.store(Some(declared)).await
+    }
+
+    async fn store(self, declared: Option<&Areas>) -> laravel::Result<()> {
+        let enabled = feature::active(endpoint).await?;
+        Box::pin(db::transaction(async |_| {
+            // Written first, so that another save waits here and the areas are read as it left them.
             if self.enabled {
                 feature::activate(endpoint).await?;
             } else {
                 feature::deactivate(endpoint).await?;
             }
-            feature::activate_with(area_states, areas.clone()).await?;
+            let before = Self::current().await?.with_enabled(enabled);
+            let mut after = self.clone();
+            if let Some(declared) = declared {
+                after.areas.retain(|name, _| declared.find(name).is_some());
+                let elsewhere = before.areas.iter().filter(|(name, _)| declared.find(name).is_none());
+                after
+                    .areas
+                    .extend(elsewhere.map(|(name, state)| (name.clone(), *state)));
+            }
+            feature::activate_with(area_states, serde_json::to_value(&after.areas)?).await?;
 
-            McpSettingsChanged::dispatch_if_changed(before, self.clone()).await
-        })
+            McpSettingsChanged::dispatch_if_changed(before, after).await
+        }))
         .await
     }
 

@@ -8,13 +8,16 @@
 mod common;
 mod own_database;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use common::{Area, User};
 use laravel::db::{self, Driver};
+use laravel::feature;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::ApiToken;
-use laravel_rust_mcp_access::{Access, McpAction};
+use laravel_rust_mcp_access::{Access, AreaState, McpAction, McpSettings, endpoint};
 use own_database::until_waiting;
 use serde_json::Value;
 
@@ -43,6 +46,7 @@ async fn on_own_database(
     )
     .with_env("DATABASE_URL", own_database::url(prefix))
     .with_env("CACHE_STORE", "memory")
+    .with_env("FEATURE_STORE", "database")
     .create();
     let tested = app
         .scope(async || {
@@ -144,6 +148,54 @@ async fn whether_they_may_revoke_is_asked_once_the_token_is_theirs_to_change(_ap
         all.assert_status(403);
         assert!(ApiToken::query().find(token.id).await?.is_some());
         assert_eq!(noted().await?, Vec::<Value>::new());
+
+        Ok(())
+    })
+    .await
+}
+
+/// Another build, which declares the area `billing`, switches it off while this one's settings page saves.
+#[laravel::test(app = beside_the_test_database)]
+async fn saving_the_settings_keeps_what_another_build_stored_meanwhile(_app: Application) -> laravel::Result<()> {
+    on_own_database("mcp_access_settings_", async |app| {
+        let (olga, ..) = an_administrator_and_a_token().await?;
+        McpSettings::current()
+            .await?
+            .with_state(Area::Admin, AreaState::ReadOnly)
+            .save()
+            .await?;
+        let holds = AtomicBool::new(false);
+
+        let theirs = db::transaction(async |_| {
+            feature::activate(endpoint).await?;
+            holds.store(true, Ordering::SeqCst);
+            until_waiting(1).await?;
+            db::table("features")
+                .filter(db::col("name").eq("mcp-access_areas"))
+                .update(db::values! { value: r#"{"billing":"off"}"# })
+                .await
+        });
+        let ours = async {
+            while !holds.load(Ordering::SeqCst) {
+                laravel::task::sleep(20.milliseconds()).await;
+            }
+            app.put("/admin/mcp/settings")
+                .header("accept", "application/json")
+                .acting_as(&olga)
+                .json(json!({ "enabled": true, "areas": { "notes": "read_only" } }))
+                .await
+        };
+        let (theirs, ours) = Box::pin(async { laravel::task::join!(theirs, ours) }).await;
+
+        theirs?;
+        ours.assert_ok();
+        let stored = db::table("features")
+            .filter(db::col("name").eq("mcp-access_areas"))
+            .value::<String>("value")
+            .await?
+            .unwrap_or_default();
+        let stored: Value = serde_json::from_str(&stored)?;
+        assert_eq!(stored, json!({ "billing": "off", "notes": "read_only" }));
 
         Ok(())
     })
