@@ -907,8 +907,10 @@ give a token. Its errors are `AREAS_REQUIRED` and `AREA_CLOSED` under `areas` (a
 grant, or switched off), `WRITE_CLOSED` under `access`, and the API tokens' own, such as for the name or too many
 tokens, and `ISSUING_THROTTLED` under `name` beyond the limits of the API tokens'
 [`IssuingLimit`](https://docs.rs/laravel-rust-api-tokens/latest/laravel_rust_api_tokens/struct.IssuingLimit.html), which
-`issue` counts in a request too. `MESSAGES` lists the package's errors with a name, such as `mcp_access_area_closed`;
-translate them by these names, since the English text may change in a patch release. `offered_to(&user)` lists the areas
+`issue` counts in a request too. The package's errors are
+English sentences and come with a German translation, which the framework uses while the current language is German;
+for another language, or your own wording, add the English text to your application's `lang/<locale>.json`, which wins
+over the package's. `offered_to(&user)` lists the areas
 a user may give a new token, `reaches(&user, &token, area)` whether a user's `ApiToken` reaches an area, `access_of` and
 `is_connected` tell about a token, and `ListedToken` is a token as a page shows it, with the URL that revokes it. Its
 `every_area` says that it was given every ability (`*`), so it reaches every area its holder may, also one added later.

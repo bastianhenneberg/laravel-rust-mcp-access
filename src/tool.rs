@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use laravel::axum::extract::FromRequestParts;
 use laravel::axum::http::request::Parts;
+use laravel::lang;
 use laravel::validation::{InvalidInput, Validate};
 use laravel_rust_api_tokens::ApiToken;
 use schemars::JsonSchema;
@@ -223,14 +224,18 @@ pub async fn arguments<T: DeserializeOwned + Validate + Sync>(arguments: Value) 
     let arguments = match arguments {
         Value::Null => Map::new(),
         Value::Object(fields) => fields,
-        _ => return Err(InvalidInput::new().with("arguments", ARGUMENTS_UNREADABLE).into()),
+        _ => {
+            return Err(InvalidInput::new()
+                .with("arguments", lang::get!(ARGUMENTS_UNREADABLE))
+                .into());
+        }
     };
     T::declared_rules().validate(&arguments).await?;
 
     let input: T = serde_path_to_error::deserialize(Value::Object(arguments)).map_err(|error| {
         let path = error.path().to_string();
         let field = if path == "." { "arguments".to_owned() } else { path };
-        InvalidInput::new().with(field, ARGUMENTS_UNREADABLE)
+        InvalidInput::new().with(field, lang::get!(ARGUMENTS_UNREADABLE))
     })?;
 
     Ok(input)

@@ -60,7 +60,7 @@ pub use administration::SwitchedSettings;
 pub use area::{Access, McpArea, McpHolder, OfferedArea, Reach, WRITE, abilities, may_grant, offered_to};
 pub use audit::{McpAction, Origin, Outcome, prune, record_from_browser};
 pub use menu::{MenuItem, menu};
-pub use messages::{AREA_CLOSED, AREAS_REQUIRED, ARGUMENTS_UNREADABLE, MESSAGES, WRITE_CLOSED};
+pub use messages::{AREA_CLOSED, AREAS_REQUIRED, ARGUMENTS_UNREADABLE, WRITE_CLOSED};
 pub use notice::Notice;
 pub use oversight::actions::ListedAction;
 pub use oversight::{
@@ -218,6 +218,7 @@ impl<U: McpHolder + 'static> std::fmt::Debug for McpAccessServiceProvider<U> {
 impl<U: McpHolder + 'static> ServiceProvider for McpAccessServiceProvider<U> {
     fn register(&self, app: &mut Registrar) {
         app.migrations().add(migrations());
+        app.translations(laravel::embed!("lang"));
         app.discover(env!("CARGO_CRATE_NAME"));
         app.instance(Areas::of::<U::Area>());
         app.instance(oversight::WritingTools(self.tools.writing().collect()));

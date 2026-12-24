@@ -8,8 +8,8 @@ use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use laravel_rust_api_tokens::{ApiToken, HasApiTokens};
 use laravel_rust_mcp_access::{
-    AREA_CLOSED, AREAS_REQUIRED, ARGUMENTS_UNREADABLE, Access, AreaState, ListedToken, MESSAGES, McpSettings, NewToken,
-    OfferedArea, WRITE, WRITE_CLOSED, access_of, issue, last_clients_of, offered_to, reaches,
+    AREA_CLOSED, AREAS_REQUIRED, Access, AreaState, ListedToken, McpSettings, NewToken, OfferedArea, WRITE,
+    WRITE_CLOSED, access_of, issue, last_clients_of, offered_to, reaches,
 };
 
 fn new_token(areas: &[Area], access: Access) -> NewToken<Area> {
@@ -25,19 +25,6 @@ fn abilities(token: &ApiToken) -> Vec<&str> {
     let mut names: Vec<&str> = token.abilities.0.iter().map(String::as_str).collect();
     names.sort_unstable();
     names
-}
-
-#[test]
-fn every_error_is_listed_once_under_a_name_of_its_own() {
-    assert_eq!(
-        MESSAGES,
-        [
-            ("mcp_access_areas_required", AREAS_REQUIRED),
-            ("mcp_access_area_closed", AREA_CLOSED),
-            ("mcp_access_write_closed", WRITE_CLOSED),
-            ("mcp_access_arguments_unreadable", ARGUMENTS_UNREADABLE),
-        ]
-    );
 }
 
 #[laravel::test(app = common::create)]

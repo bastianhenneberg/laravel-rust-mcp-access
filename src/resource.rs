@@ -3,6 +3,7 @@
 
 use laravel::config::app::App;
 use laravel::http::header::{CACHE_CONTROL, WWW_AUTHENTICATE};
+use laravel::lang;
 use laravel::prelude::*;
 use laravel_rust_api_tokens::{Ability, ApiToken, Rejection, UNAUTHENTICATED};
 use serde::Serialize;
@@ -118,7 +119,7 @@ pub(crate) fn challenge<A: McpArea>(rejection: Rejection, server: &Authorization
         _ => return rejection.into_error(),
     };
 
-    laravel::abort_with(401, UNAUTHENTICATED).with_header(WWW_AUTHENTICATE, challenge)
+    laravel::abort_with(401, lang::get!(UNAUTHENTICATED)).with_header(WWW_AUTHENTICATE, challenge)
 }
 
 /// Where a client finds the metadata, and the scopes to ask for first. Without an area ticked for a new token there's

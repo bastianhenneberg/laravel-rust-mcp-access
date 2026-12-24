@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use laravel::lang;
 use laravel::model::{model, row};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -42,7 +43,7 @@ pub struct NewToken<A> {
 /// allow.
 pub async fn issue<H: McpHolder>(holder: &H, new: NewToken<H::Area>) -> laravel::Result<NewAccessToken> {
     if new.areas.is_empty() {
-        invalid!(areas => AREAS_REQUIRED);
+        invalid!(areas => lang::get!(AREAS_REQUIRED));
     }
     let settings = McpSettings::current().await?;
     let mut abilities: Vec<_> = new.areas.iter().map(|area| area.ability()).collect();
@@ -57,10 +58,10 @@ pub async fn issue<H: McpHolder>(holder: &H, new: NewToken<H::Area>) -> laravel:
         .iter()
         .any(|area| !reachable.contains(area) || refused(&area.ability()) || settings.closes_area(*area))
     {
-        invalid!(areas => AREA_CLOSED);
+        invalid!(areas => lang::get!(AREA_CLOSED));
     }
     if new.access == Access::ReadWrite && refused(&WRITE) {
-        invalid!(access => WRITE_CLOSED);
+        invalid!(access => lang::get!(WRITE_CLOSED));
     }
 
     let pending = holder.create_token(new.name).abilities(abilities);

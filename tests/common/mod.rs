@@ -589,7 +589,9 @@ pub fn configure_with_tools(
     tools: fn() -> Vec<Arc<dyn Tool<User>>>,
 ) -> ApplicationBuilder {
     Application::configure()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        // Not the crate's own directory, whose `lang` the application would read as its own: the German texts must come
+        // from the package.
+        .for_testing(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"))
         .with_migrations(migrations())
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
