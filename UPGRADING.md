@@ -3,6 +3,26 @@
 Each step raises this package by one minor version; going further, take them one after another. The
 [CHANGELOG](CHANGELOG.md) lists every change.
 
+## From 0.12 to 0.13
+
+Raise this dependency to `0.13` together with laravel-rust-api-tokens `0.9` (see its CHANGELOG), and laravel-rust-oauth
+`0.11` if you use it. With `ui`, run `laravel mcp-access:ui`, then `laravel wayfinder:generate`.
+
+An application that collects the menu entries of several of this author's packages in one list raises them in the same
+step: `MenuItem` is one type only where they use the same `laravel-rust-support`, here 0.2.
+
+1. `McpAdministration::revoked` is called in the transaction that revokes, and only when this request revoked something:
+   `Revoked::All(0)` no longer comes. An error from it keeps the tokens working. Move what a rollback can't take back,
+   such as a mail, into `db::after_commit`.
+2. Translate `mcp-access.refused` in each language: a tool's `4xx` other than `403` and `404` without a reason answers
+   with it.
+3. A tool's `409` and any other `4xx` but `401` now reaches the client with its reason and is logged as `denied`, not
+   `failed`; it is no longer reported. Check that the reasons your tools give are meant for the client.
+4. `MESSAGES` is gone. Delete the translations under `validation.mcp_access_…`: German comes with the package. For
+   another language or your own wording, add the English text to your `lang/<locale>.json`, which wins over the
+   package's. `McpHolder::translate_errors` gets the errors in the framework's current language: a `speaking` that sets
+   it with `lang::set_locale` needs nothing else for them.
+
 ## From 0.11 to 0.12
 
 Upgrade the application to laravel-rust 0.5 first, as its `docs/upgrade.md` describes, and raise this dependency to

@@ -3,7 +3,7 @@
 - Rust 1.99 or newer
 - `laravel-rust` 0.5 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switches
   are kept
-- `laravel-rust-api-tokens` 0.8, set up as [its guide](https://docs.rs/laravel-rust-api-tokens) says, for the same
+- `laravel-rust-api-tokens` 0.9, set up as [its guide](https://docs.rs/laravel-rust-api-tokens) says, for the same
   holder type
 - With `ui`: `laravel-rust-wayfinder` 0.5 in the application, with its `WayfinderServiceProvider`, for the
   pages' types
@@ -674,7 +674,7 @@ doesn't see the tools that write. The server's tokens are bound to the endpoint'
 `resource(issuer)` of `APP_URL`, whatever host a request names, and work nowhere else; the tokens people issue
 themselves keep working. Without `authorized_by` nothing of this exists.
 
-When the application is its own authorization server, as with laravel-rust-oauth 0.10 in the same application,
+When the application is its own authorization server, as with laravel-rust-oauth 0.11 in the same application,
 name it with `.authorized_here()` instead of `authorized_by`, and give that server `laravel_rust_mcp_access::resource`
 and the same hosts to trust:
 `OAuthServiceProvider::new::<User>(laravel_rust_mcp_access::resource).trust_hosts(["*.tenants.example"])` next to

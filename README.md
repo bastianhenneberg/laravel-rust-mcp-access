@@ -31,7 +31,7 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 ## Quick start
 
 Laravel for Rust 0.5 · Rust 1.99. You need a database driver, the framework's `features` table
-(`laravel::feature::table!()`), which a new application doesn't have, `laravel-rust-api-tokens` 0.8, `schemars` 1, and a
+(`laravel::feature::table!()`), which a new application doesn't have, `laravel-rust-api-tokens` 0.9, `schemars` 1, and a
 user model that implements `HasApiTokens` and `McpHolder`: who may use tokens, and which areas they reach. For the
 pages (`ui`) you need Inertia with React, `laravel-rust-wayfinder` 0.5 with its provider, the shadcn/ui components
 `laravel mcp-access:ui` names, and a `DataTable` component of your own, handed to the pages with

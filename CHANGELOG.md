@@ -4,6 +4,50 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.13.0 – 2026-12-24
+
+A revocation and the application's log entry of it are stored together, and a tool that can't do what is asked tells its
+client why.
+
+### Upgrading
+
+See [UPGRADING.md](UPGRADING.md): `McpAdministration::revoked` runs in the transaction that revokes,
+`mcp-access.refused` and `MESSAGES` need a look at your translations.
+
+### Security
+
+- The overview revoked tokens in one transaction and called `McpAdministration::revoked` after it. When the
+  application's log entry failed, the token was gone and nobody had noted it; two administrators revoking the same token
+  at once left two entries; and whether the person may revoke was asked before the token was held. All of it happens in
+  one transaction now, under the token's lock, and the hook is called only for tokens this request revoked. Nobody could
+  revoke more than they might have a moment earlier.
+
+### Added
+
+- `Notice::Refused`, `mcp-access.refused`: a tool answered a `4xx` other than `403` and `404` without a reason.
+- The German translation of the package's errors, `lang/de.json`, looked up by the framework.
+- The token section says why it offers no new token to who may give one no area (`mcp-access.tokens.no_areas`).
+
+### Changed
+
+- `MenuItem` is from `laravel-rust-support` 0.2, as in this author's other packages from now on.
+- Any `4xx` of a tool but `401` answers with the reason it gives, as `403` did, such as `abort_with(409, "The invoice is
+  paid already.")`. It is logged as `denied` instead of `failed` and not reported. What the database says, such as of a
+  missing model or a broken constraint, is never told as the reason.
+
+### Fixed
+
+- Saving the settings keeps what another build of the application stored for its own areas at the same moment, as during
+  a rolling deployment. An area the other had closed could be open again.
+- The entry of a failed call can't be written twice when the connection to the database breaks after it.
+- The pages find an application's own wording, and the labels of its areas that are keys of a translation, with
+  `laravel-rust-localization` 0.9 too, which shares every text by its whole key instead of by groups. Earlier versions
+  work as before.
+
+### Removed
+
+- `MESSAGES`, the names to translate the errors under.
+
 ## 0.12.0 – 2026-12-23
 
 The package runs on `laravel-rust` 0.5, with `laravel-rust-api-tokens` 0.8 and, for its pages,
