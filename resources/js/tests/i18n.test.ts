@@ -51,4 +51,17 @@ describe('the translation', () => {
 
         expect(t('mcp-access.tokens.days', { count: 3 })).toBe('3 days, :constructor');
     });
+
+    it.each([
+        ['by its whole key', { 'mcp-access.tokens.title': 'Our wording', 'app.manage': 'Manage users' }],
+        ['by groups', { 'mcp-access': { tokens: { title: 'Our wording' } }, app: { manage: 'Manage users' } }],
+    ])('prefers the texts of the application, shared %s', (_, translations) => {
+        const { t, label } = translationIn('en', translations);
+
+        expect(t('mcp-access.tokens.title')).toBe('Our wording');
+        expect(label('app.manage')).toBe('Manage users');
+        // What the application has no text for stays the package's, and a label that is no key stays itself.
+        expect(t('mcp-access.tokens.description')).toBe(messages.en['mcp-access.tokens.description']);
+        expect(label('app.missing')).toBe('app.missing');
+    });
 });
