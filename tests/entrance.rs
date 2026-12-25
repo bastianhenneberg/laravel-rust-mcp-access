@@ -60,7 +60,7 @@ async fn a_caller_the_check_turns_away_gets_403_and_never_a_challenge(app: Appli
             .await
             .assert_forbidden()
             .assert_header_missing("www-authenticate")
-            .assert_json(json!({ "jsonrpc": "2.0", "id": 7, "error": { "code": -32000 } }));
+            .assert_json(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32000 } }));
     }
     // The same request at `/mcp`, without a token, is asked to sign in: the entrance is what keeps the challenge out.
     app.post("/mcp")
@@ -76,14 +76,182 @@ async fn a_caller_the_check_turns_away_gets_403_and_never_a_challenge(app: Appli
     Ok(())
 }
 
+/// Requests that a caller the check lets in gets another answer for than `403`: a body that isn't JSON, a batch, a
+/// version the server doesn't speak, a header that contradicts the body, and while MCP is switched off.
+fn unlike_a_caller(app: &Application, agent: Option<&str>) -> Vec<laravel::testing::TestRequest> {
+    let with = |request: laravel::testing::TestRequest| match agent {
+        Some(agent) => request.header("x-agent", agent),
+        None => request,
+    };
+    vec![
+        with(app.post("/agents/mcp"))
+            .header("content-type", "application/json")
+            .body("{ not json"),
+        with(app.post("/agents/mcp")).json(json!([{ "jsonrpc": "2.0", "id": 1, "method": "ping" }])),
+        with(app.post("/agents/mcp"))
+            .header("mcp-protocol-version", "1999-01-01")
+            .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" })),
+        with(app.post("/agents/mcp"))
+            .header("mcp-protocol-version", "2026-07-28")
+            .header("mcp-method", "tools/list")
+            .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" })),
+    ]
+}
+
 #[laravel::test(app = common::create)]
-async fn a_check_that_fails_with_401_is_an_internal_error_without_a_challenge(app: Application) -> laravel::Result<()> {
+async fn the_check_comes_before_anything_reads_the_body(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    for request in unlike_a_caller(&app, None) {
+        request
+            .await
+            .assert_forbidden()
+            .assert_json(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32000 } }));
+    }
+    // A caller it lets in hears what is wrong with them.
+    for request in unlike_a_caller(&app, Some(ADA)) {
+        let answered = request.await;
+        assert_eq!(answered.status(), 400, "{}", answered.text());
+    }
+
+    // Only a caller it lets in learns that MCP is switched off, and every caller is counted only once it is known.
+    feature::deactivate(laravel_rust_mcp_access::endpoint).await?;
+    agent_rpc(&app, "Nobody;job:42;;rw", "ping", json!({}))
+        .await
+        .assert_forbidden();
+    agent_rpc(&app, ADA, "ping", json!({})).await.assert_not_found();
+    feature::activate(laravel_rust_mcp_access::endpoint).await?;
+    for _ in 0..6 {
+        agent_rpc(&app, "Nobody;job:42;fresh;rw", "ping", json!({}))
+            .await
+            .assert_forbidden();
+    }
+    agent_rpc(&app, "Ada;job:42;fresh;rw", "ping", json!({}))
+        .await
+        .assert_ok()
+        .assert_json(json!({ "id": 7, "result": {} }));
+
+    // Before the check, only the host and the size of the body count.
+    app.post("/agents/mcp")
+        .header("host", "elsewhere.example")
+        .header("x-agent", ADA)
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
+        .await
+        .assert_forbidden()
+        .assert_json(json!({ "id": null, "error": { "message": "The MCP endpoint doesn't answer for this host." } }));
+    app.post("/agents/mcp")
+        .header("content-type", "application/json")
+        .body(format!("\"{}\"", "x".repeat(300 * 1024)))
+        .await
+        .assert_status(413);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_check_that_fails_turns_the_caller_away_without_a_challenge(app: Application) -> laravel::Result<()> {
     User::named("Broken").await?;
+    User::named("Ada").await?;
 
     agent_rpc(&app, "Broken;job:42;;rw", "tools/list", json!({}))
         .await
-        .assert_status(500)
+        .assert_forbidden()
         .assert_header_missing("www-authenticate");
+    app.post("/hasty/mcp")
+        .header("x-agent", ADA)
+        .header("x-check", "panic")
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
+        .await
+        .assert_forbidden();
+    // A check that takes longer than the entrance waits doesn't know the caller either.
+    app.post("/hasty/mcp")
+        .header("x-agent", ADA)
+        .header("x-check", "slow")
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
+        .await
+        .assert_forbidden();
+
+    Ok(())
+}
+
+/// A request of Ada's agent at the entrance in a hurry.
+async fn hasty_rpc(app: &Application, method: &str, params: Value) -> TestResponse {
+    app.post("/hasty/mcp")
+        .header("x-agent", ADA)
+        .header("mcp-protocol-version", "2025-06-18")
+        .json(json!({ "jsonrpc": "2.0", "id": 9, "method": method, "params": params }))
+        .await
+}
+
+#[laravel::test(app = common::create)]
+async fn a_call_past_the_time_limit_is_asked_to_try_again_and_changes_nothing(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    let called = hasty_rpc(
+        &app,
+        "tools/call",
+        json!({ "name": "notes_add_slowly", "arguments": { "body": "Milk" } }),
+    )
+    .await;
+    called.assert_ok().assert_json(json!({
+        "id": 9,
+        "result": {
+            "isError": true,
+            "content": [{ "type": "text", "text": "[mcp-access.took_too_long] That took too long. Try again." }],
+        },
+    }));
+    assert_eq!(Note::query().count().await?, 0);
+    assert_eq!(McpAction::query().count().await?, 0);
+
+    Ok(())
+}
+
+/// The test application whose API routes time out after 100 milliseconds, before the entrance in a hurry would.
+fn impatient() -> Application {
+    common::configure_within(
+        |provider| provider,
+        common::api_tokens(),
+        common::usual_tools,
+        Some(laravel::http::middleware::Timeout::after(100.milliseconds())),
+    )
+    .refresh_database()
+    .create()
+}
+
+#[laravel::test(app = impatient)]
+async fn the_applications_own_time_limit_gives_way_to_the_entrances(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    hasty_rpc(
+        &app,
+        "tools/call",
+        json!({ "name": "notes_add_slowly", "arguments": { "body": "Milk" } }),
+    )
+    .await
+    .assert_ok()
+    .assert_json(json!({ "result": { "isError": true } }));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_tool_that_panics_answers_in_the_protocols_words(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    hasty_rpc(&app, "tools/call", json!({ "name": "notes_panic", "arguments": {} }))
+        .await
+        .assert_ok()
+        .assert_json(json!({
+            "id": 9,
+            "result": {
+                "isError": true,
+                "content": [{ "type": "text", "text": "[mcp-access.failed] Something went wrong." }],
+            },
+        }));
+    hasty_rpc(&app, "ping", json!({}))
+        .await
+        .assert_ok()
+        .assert_json(json!({ "id": 9, "result": {} }));
 
     Ok(())
 }

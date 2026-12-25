@@ -34,6 +34,9 @@ pub enum Notice {
     /// The JSON-RPC error carries it; `WWW-Authenticate` keeps the English, as its `error_description` allows ASCII
     /// only.
     NeedsWrite,
+    /// A request at an [entrance](crate::McpEntrance) took longer than its time limit, and what it was doing stopped:
+    /// the client may try again.
+    TookTooLong,
 }
 
 impl Notice {
@@ -48,6 +51,7 @@ impl Notice {
         Notice::Conflict,
         Notice::TooLarge,
         Notice::NeedsWrite,
+        Notice::TookTooLong,
     ];
 
     /// The key to translate it under, such as `mcp-access.not_found`.
@@ -63,6 +67,7 @@ impl Notice {
             Notice::Conflict => "mcp-access.conflict",
             Notice::TooLarge => "mcp-access.too_large",
             Notice::NeedsWrite => "mcp-access.needs_write",
+            Notice::TookTooLong => "mcp-access.took_too_long",
         }
     }
 
@@ -93,6 +98,7 @@ impl Notice {
                 "The answer is larger than 1 MiB. Ask for less, such as with a filter or a smaller page.".to_owned()
             }
             Notice::NeedsWrite => NEEDS_WRITE.to_owned(),
+            Notice::TookTooLong => "That took too long. Try again.".to_owned(),
         }
     }
 

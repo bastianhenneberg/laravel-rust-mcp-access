@@ -774,10 +774,27 @@ routing
 The entrance speaks the protocol as `/mcp` does, answers the same hosts and origins, takes bodies of up to 256 KB and is
 gone while MCP is switched off. What differs:
 
+- **The check first.** A request the application doesn't let in learns nothing but `403`, so the entrance checks in
+  this order:
+  1. The framework answers a body over 256 KB with `413` before the route runs, and a method other than `POST` with
+     `405`.
+  2. A host or an origin `/mcp` doesn't answer for gets `403`.
+  3. `caller` checks the request before anything reads its body. A request it turns away gets `403` with a JSON-RPC
+     error without an `id`, however its body is wrong: not JSON, a batch, a version the server doesn't speak, a header
+     that contradicts the body.
+  4. Only a caller it lets in hears the rest: `404` while MCP is switched off, then the limit, then what the protocol
+     says about the request.
 - **No challenge.** It never answers `401` and never sends `WWW-Authenticate`, as an MCP client that gets either starts
-  to sign in with OAuth: a request `caller` turns away gets `403` with a JSON-RPC error for its `id`, and a `401` that
-  the check itself fails with becomes an internal error, which is reported. A tool that writes, for a caller that only
+  to sign in with OAuth. A check that fails, with an error or a panic, turns the request away with `403` too, as it
+  isn't known whom it would let in; an error other than `403` is reported. A tool that writes, for a caller that only
   reads, isn't offered; there is no step-up.
+- **No `429` and no `5xx`.** Such a client gives up the connection on either. Past the entrance's `TIME_LIMIT`, 25
+  seconds unless it says otherwise, what the request was doing stops, so a tool's change in the database rolls back,
+  and the caller gets `200`: a call of a tool its error, `mcp-access.took_too_long` ("That took too long. Try again."),
+  any other request a JSON-RPC error with code `-32000`. The route takes the limit and 5 seconds from its own
+  `Timeout`, in place of the application's, so the framework's `503` doesn't come first. A request that fails after the
+  check, a tool's panic included, is reported and answered alike, as `mcp-access.failed`. A check that is still running
+  at the limit turns the request away with `403`.
 - **Its own tools.** Only those of `tools()`, which may share types with `/mcp` but are listed apart; a tool of `/mcp` is
   unknown here, and one of the entrance unknown at `/mcp` unless it is there too. A tool still works only in an area the
   holder reaches through the agent, `may_reach(area, Reach::Agent(agent))`, and only reads where the area or the caller

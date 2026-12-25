@@ -48,11 +48,12 @@ mod ui;
 
 use std::marker::PhantomData;
 use std::sync::Arc;
+use std::time::Duration;
 
 use laravel::auth::Authenticate;
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
-use laravel::http::middleware::LimitBody;
+use laravel::http::middleware::{LimitBody, Timeout};
 use laravel::prelude::*;
 
 use crate::audit::SecretFields;
@@ -378,13 +379,15 @@ pub fn routes<U: McpHolder + 'static>(route: &mut Router) {
 ///
 /// Mount it among the application's API routes, without a session or a CSRF token, as [`routes`]; register the
 /// entrance with [`McpAccessServiceProvider::entrance`]. It answers requests for the hosts and origins `/mcp` answers
-/// for, takes bodies of up to 256 KiB, and is off while MCP is [switched off](endpoint). `GET` and `DELETE` get `405`:
-/// it keeps no session and sends no stream.
+/// for, takes bodies of up to 256 KiB, and is off while MCP is [switched off](endpoint), which it tells only a caller
+/// it let in. `GET` and `DELETE` get `405`: it keeps no session and sends no stream. The route's
+/// [`Timeout`] is the entrance's [time limit](McpEntrance::TIME_LIMIT) and 5
+/// seconds, in place of the application's: the entrance answers a request past its limit itself.
 pub fn entrance_routes<E: McpEntrance>(route: &mut Router, path: &str) {
     route
         .post(path, server::serve_entrance::<E>)
-        .middleware(switch::while_switched_on())
-        .middleware(LimitBody::bytes(256 * 1024));
+        .middleware(LimitBody::bytes(256 * 1024))
+        .middleware(Timeout::after(E::TIME_LIMIT + Duration::from_secs(5)));
 }
 
 /// The pages for whoever looks after MCP: everyone's tokens at `/mcp/tokens`, and the log at `/mcp/actions`.

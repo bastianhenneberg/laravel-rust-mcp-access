@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use base64::Engine;
@@ -123,38 +123,174 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
 }
 
 /// Answers every MCP request at the route [`entrance_routes`](crate::entrance_routes) gives the entrance `E`: as
-/// [`serve`], for the caller `E` checked, and never with `401` or `WWW-Authenticate`.
+/// [`serve`], for the caller `E` checked, and never with `401`, `WWW-Authenticate`, `429` or a `5xx`.
+///
+/// Nothing reads the body before the caller is known, so a request the check turns away gets `403` whatever it holds.
+/// The rest runs as a task of its own within [`McpEntrance::TIME_LIMIT`]: past it, or when it panics, the caller still
+/// gets an answer of the protocol's.
 pub(crate) async fn serve_entrance<E: McpEntrance>(
     parts: Parts,
     read: Result<Request, laravel::Error>,
 ) -> laravel::Result<Response> {
-    let (request, message) = received(&parts, read)?;
-    let id = id_of(message.as_ref());
-    if let Some(refusal) = refusal(&request, &id).await? {
+    if let Some(refusal) = refusal(&unread(&parts), &Value::Null).await? {
         return Ok(refusal);
     }
-
-    let Some(Caller { holder, agent, access }) = E::caller(&request).await.map_err(without_challenge)? else {
-        return Ok(turned_away(&id, "The caller isn't allowed here."));
+    let request = match read {
+        Ok(request) => request,
+        Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => return Err(error),
+        // A body the framework can't read reaches the check as none, which no signature covers.
+        Err(error) if error.status().is_client_error() => unread(&parts),
+        Err(error) => {
+            laravel::report(error);
+            return Ok(turned_away(&Value::Null, CALLER_REFUSED));
+        }
     };
+
+    let known = Arc::new(OnceLock::new());
+    let answered = task::spawn(task::timeout(
+        E::TIME_LIMIT,
+        answer_caller::<E>(parts, request, Arc::clone(&known)),
+    ))
+    .await;
+    let late = |text: fn(&Known) -> &str| match known.get() {
+        Some(known) => Ok(known.late(text(known), None)),
+        None => Ok(turned_away(&Value::Null, CALLER_REFUSED)),
+    };
+
+    match answered {
+        Ok(Ok(answered)) => answered,
+        Ok(Err(_)) => {
+            tracing::warn!(
+                entrance = E::NAME,
+                seconds = E::TIME_LIMIT.as_secs_f64(),
+                "an MCP request at an entrance took longer than its time limit"
+            );
+            late(|known| &known.took_too_long)
+        }
+        Err(panicked) => {
+            laravel::report(laravel::Error::msg(format!(
+                "an MCP request at the entrance `{}` panicked: {panicked}",
+                E::NAME
+            )));
+            late(|known| &known.failed)
+        }
+    }
+}
+
+/// What the client of an entrance reads when its caller is turned away.
+const CALLER_REFUSED: &str = "The caller isn't allowed here.";
+
+/// The request without its body, for the host check, which reads only the head, and for a body that can't be read.
+fn unread(parts: &Parts) -> Request {
+    Request::from_http(laravel::axum::http::Request::from_parts(parts.clone(), Body::empty()))
+}
+
+/// What is known of a request once its caller is: enough to answer it in the protocol's terms, in the holder's
+/// language, when it takes too long or fails.
+struct Known {
+    id: Value,
+    calls_a_tool: bool,
+    stateless: bool,
+    took_too_long: String,
+    failed: String,
+}
+
+impl Known {
+    /// An answer that is no tool's or method's own, with `200`: for a call of a tool as the tool's error (`isError`),
+    /// so that a model reads it, for any other request as the JSON-RPC error for its `id`.
+    fn late(&self, text: &str, data: Option<Value>) -> Response {
+        if self.calls_a_tool {
+            let mut result = CallToolResult::error(vec![ContentBlock::text(text)]);
+            result.structured_content = data;
+            return success(self.stateless, &self.id, to_value(&result));
+        }
+
+        error(
+            StatusCode::OK,
+            &self.id,
+            &ErrorData::new(ErrorCode(REFUSED), text.to_owned(), data),
+        )
+    }
+}
+
+/// The answer to a request at the entrance `E` from its check on: who calls, then what they asked. Once the caller is
+/// known, in `known`, an error is answered as [`Known::late`] says, and reported; before, the request is turned away.
+async fn answer_caller<E: McpEntrance>(
+    parts: Parts,
+    request: Request,
+    known: Arc<OnceLock<Known>>,
+) -> laravel::Result<Response> {
+    let caller = match E::caller(&request).await {
+        Ok(Some(caller)) => caller,
+        Ok(None) => return Ok(turned_away(&Value::Null, CALLER_REFUSED)),
+        Err(error) => {
+            if error.status() != StatusCode::FORBIDDEN {
+                laravel::report(error);
+            }
+            return Ok(turned_away(&Value::Null, CALLER_REFUSED));
+        }
+    };
+
+    let message = serde_json::from_slice::<Value>(request.content().map_or(&[][..], |body| body.as_ref())).ok();
+    let calls_a_tool = message.as_ref().and_then(|message| message.get("method")) == Some(&Value::from("tools/call"));
+    let stateless = calls_a_tool && {
+        let params = message
+            .as_ref()
+            .and_then(|message| message.get("params"))
+            .cloned()
+            .unwrap_or(Value::Null);
+        is_stateless(&request, "tools/call", &params).unwrap_or(false)
+    };
+    let holder = &caller.holder;
+    let words = holder
+        .speaking(async { (holder.translate(Notice::TookTooLong), holder.translate(Notice::Failed)) })
+        .await;
+    let known = known.get_or_init(|| Known {
+        id: id_of(message.as_ref()),
+        calls_a_tool,
+        stateless,
+        took_too_long: words.0,
+        failed: words.1,
+    });
+
+    match serve_caller::<E>(parts, &request, message, caller, known).await {
+        Err(error) if !error.status().is_client_error() => {
+            laravel::report(error);
+            Ok(known.late(&known.failed, None))
+        }
+        answered => answered,
+    }
+}
+
+/// The answer to a request at the entrance `E` from `caller`, as [`serve`] gives one to a token's holder.
+async fn serve_caller<E: McpEntrance>(
+    parts: Parts,
+    request: &Request,
+    message: Option<Value>,
+    Caller { holder, agent, access }: Caller<E::Holder>,
+    known: &Known,
+) -> laravel::Result<Response> {
+    if !feature::active(crate::endpoint).await? {
+        return Err(laravel::abort(404));
+    }
     let counted = agent.session().map_or_else(
         || Holder::of(&holder).map(|holder| holder.to_string()),
         |session| Ok(format!("session:{session}")),
     )?;
     if let Err(limited) = rate_limit::attempt(&format!("mcp:{}:{counted}", E::NAME), E::LIMIT).await? {
+        let seconds = seconds_to_wait(&limited);
         let answer = async {
-            slowed_down(&limited, &request, message.as_ref(), &id, |notice| {
-                holder.translate(notice)
-            })
+            known.late(
+                &waiting(Some(seconds), |notice| holder.translate(notice)),
+                Some(serde_json::json!({ "retryAfter": seconds })),
+            )
         };
         return Ok(holder.speaking(answer).await);
     }
     feature::all().await?;
 
     let reached = reached_by(&holder, &agent).await?;
-    let tools = laravel::resolve::<EntranceTools<E>>()
-        .await
-        .map_err(without_challenge)?;
+    let tools = laravel::resolve::<EntranceTools<E>>().await?;
     let switched_off = switched_off(&tools.tools).await?;
 
     let session = Session {
@@ -170,18 +306,7 @@ pub(crate) async fn serve_entrance<E: McpEntrance>(
         request: McpRequest::from_agent(parts, agent),
     };
 
-    Ok(session.user.speaking(session.respond(&request, message)).await)
-}
-
-/// `error`, as an entrance answers it: a `401` there would have the client sign in with OAuth, so it is reported as the
-/// internal error it is.
-fn without_challenge(error: laravel::Error) -> laravel::Error {
-    if error.status() == StatusCode::UNAUTHORIZED {
-        laravel::report(error);
-        return laravel::abort(500);
-    }
-
-    error
+    Ok(session.user.speaking(session.respond(request, message)).await)
 }
 
 /// The request's id, read before the session reads the message: only an id the protocol allows is sent back, as the
@@ -212,10 +337,7 @@ fn received(parts: &Parts, read: Result<Request, laravel::Error>) -> laravel::Re
             let message = serde_json::from_slice::<Value>(request.content().map_or(&[][..], |body| body.as_ref())).ok();
             Ok((request, message))
         }
-        Err(error) if error.status() == StatusCode::BAD_REQUEST => Ok((
-            Request::from_http(laravel::axum::http::Request::from_parts(parts.clone(), Body::empty())),
-            None,
-        )),
+        Err(error) if error.status() == StatusCode::BAD_REQUEST => Ok((unread(parts), None)),
         Err(error) => Err(error),
     }
 }
@@ -854,34 +976,6 @@ fn throttled(limited: &TooManyAttempts, id: &Value, translate: impl Fn(Notice) -
         .with_header("x-ratelimit-limit", limited.limit())
         .with_header("x-ratelimit-remaining", 0)
         .with_header("x-ratelimit-reset", reset)
-}
-
-/// A request over an entrance's limit, answered with `200`, as a client of an entrance gives up the connection on a `429`:
-/// a call of a tool as the tool's error (`isError`), any other request as the JSON-RPC error for `id`, both saying how
-/// long to wait.
-fn slowed_down(
-    limited: &TooManyAttempts,
-    request: &Request,
-    message: Option<&Value>,
-    id: &Value,
-    translate: impl Fn(Notice) -> String,
-) -> Response {
-    let seconds = seconds_to_wait(limited);
-    let text = waiting(Some(seconds), translate);
-    let retry_after = serde_json::json!({ "retryAfter": seconds });
-    let Some(message) = message.filter(|message| message.get("method") == Some(&Value::from("tools/call"))) else {
-        return error(
-            StatusCode::OK,
-            id,
-            &ErrorData::new(ErrorCode(REFUSED), text, Some(retry_after)),
-        );
-    };
-
-    let params = message.get("params").cloned().unwrap_or(Value::Null);
-    let stateless = is_stateless(request, "tools/call", &params).unwrap_or(false);
-    let mut result = CallToolResult::error(vec![ContentBlock::text(text)]);
-    result.structured_content = Some(retry_after);
-    success(stateless, id, to_value(&result))
 }
 
 /// The answer to the API tokens' `429` as the JSON-RPC error for `id`, or none for any other error of theirs.

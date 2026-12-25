@@ -1,6 +1,7 @@
 use std::fmt;
 use std::marker::PhantomData;
 use std::sync::Arc;
+use std::time::Duration;
 
 use laravel::container::Registrar;
 use laravel::prelude::*;
@@ -17,9 +18,19 @@ use crate::tool::{Tool, Tools};
 ///
 /// It speaks the protocol as `/mcp` does, offers only its own [`tools`](Self::tools) and logs every call that writes
 /// as the [agent's](Agent). It never answers `401` and never sends `WWW-Authenticate`: an MCP client that gets either
-/// starts to sign in with OAuth, which such a caller can't. A request [`caller`](Self::caller) turns away gets `403`,
-/// and one over the entrance's [limit](Self::LIMIT) gets `200` with the tool's error or a JSON-RPC error saying how long
-/// to wait, as such a client gives up the connection on a `429`.
+/// starts to sign in with OAuth, which such a caller can't. Nor does it answer a `429` or a `5xx`, on which such a
+/// client gives up the connection: a request over the entrance's [limit](Self::LIMIT), past its
+/// [time limit](Self::TIME_LIMIT) or that fails gets `200` with the tool's error or a JSON-RPC error.
+///
+/// Its checks come in this order, so that a request the application doesn't let in learns nothing but `403`:
+///
+/// 1. The framework refuses a body over 256 KiB with `413` before the route runs, a method other than `POST` with
+///    `405`.
+/// 2. A host or an origin `/mcp` doesn't answer for gets `403`.
+/// 3. [`caller`](Self::caller) checks the request, before anything reads its body: one it turns away gets `403`, also
+///    when its body isn't JSON, is a batch or names a version the server doesn't speak.
+/// 4. Only then the switch: while MCP is [switched off](crate::endpoint) a caller gets `404`. Then the limit, and the
+///    protocol.
 ///
 /// ```no_run
 /// use std::sync::Arc;
@@ -121,6 +132,13 @@ pub trait McpEntrance: Send + Sync + 'static {
     /// one: 50 a minute unless set, as at `/mcp`.
     const LIMIT: Limit = Limit::per_minute(50);
 
+    /// How long a request may take, the check included: 25 seconds unless set, less than the 30 seconds the framework
+    /// gives a request. A request past it gets `200`, a call of a tool its error asking to try again, any other request
+    /// a JSON-RPC error, and one whose caller isn't known yet `403`; what it was doing stops, so a tool's change in the
+    /// database rolls back. The route takes 5 seconds more than this from the application's
+    /// [`Timeout`](laravel::http::middleware::Timeout), whatever its own, so no `503` comes from there.
+    const TIME_LIMIT: Duration = Duration::from_secs(25);
+
     /// Its tools, in the order clients list them, read once when the application starts: only these, none of `/mcp`
     /// unless they are among them. A tool still works only in an area its holder [reaches](McpHolder::may_reach)
     /// through the agent, and only reads unless the caller may [write](Access::ReadWrite).
@@ -128,13 +146,14 @@ pub trait McpEntrance: Send + Sync + 'static {
 
     /// Who sends `request`, as the application checks it: with the body as it came, [`Request::content`], and the
     /// path, [`OriginalUri`](laravel::axum::extract::OriginalUri) among its extensions. `None` turns it away with
-    /// `403`. Asked for every request, so a holder's rights count as they are now; whether they may use MCP at all is
-    /// for this check to answer, as [`McpHolder::may_use_mcp`] is asked only of token holders.
+    /// `403`. Asked for every request, before anything else reads its body, so a holder's rights count as they are
+    /// now; whether they may use MCP at all is for this check to answer, as [`McpHolder::may_use_mcp`] is asked only
+    /// of token holders.
     ///
     /// # Errors
     ///
-    /// When the check can't be done, such as when the database can't be read: the client gets an internal error, and
-    /// the error is reported.
+    /// When the check can't be done, such as when the database can't be read: the client gets `403` too, as it isn't
+    /// known whom it lets in, and an error other than `403` is reported, a panic as well.
     fn caller(request: &Request) -> impl Future<Output = laravel::Result<Option<Caller<Self::Holder>>>> + Send;
 
     /// What the caller reads instead of "Unknown tool" when it calls a tool of this entrance it may not use now, one

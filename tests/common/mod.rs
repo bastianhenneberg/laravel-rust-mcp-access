@@ -508,6 +508,100 @@ impl McpEntrance for Agents {
     }
 }
 
+/// An entrance in a hurry, at `/hasty/mcp`: callers as for [`Agents`], a time limit of 300 milliseconds, and tools
+/// that take longer or panic. A request with `X-Check: slow` makes the check itself take longer, one with
+/// `X-Check: panic` makes it panic.
+pub struct Hasty;
+
+impl McpEntrance for Hasty {
+    type Holder = User;
+
+    const NAME: &'static str = "hasty";
+    const TIME_LIMIT: std::time::Duration = std::time::Duration::from_millis(300);
+
+    fn tools() -> Vec<Arc<dyn Tool<User>>> {
+        vec![Arc::new(ListNotes), Arc::new(AddSlowly), Arc::new(Panics)]
+    }
+
+    async fn caller(request: &Request) -> laravel::Result<Option<Caller<User>>> {
+        match request.header("x-check") {
+            Some("slow") => laravel::task::sleep(2.seconds()).await,
+            Some("panic") => panic!("the check broke"),
+            _ => {}
+        }
+
+        Agents::caller(request).await
+    }
+}
+
+/// Adds a note and then takes two seconds, longer than [`Hasty`] waits.
+pub struct AddSlowly;
+
+impl Tool<User> for AddSlowly {
+    fn name(&self) -> &'static str {
+        "notes_add_slowly"
+    }
+
+    fn area(&self) -> Area {
+        Area::Notes
+    }
+
+    fn effect(&self) -> Effect {
+        Effect::Creates
+    }
+
+    fn description(&self, _: &User) -> String {
+        "Adds a note, slowly.".to_owned()
+    }
+
+    fn input_schema(&self) -> Map<String, Value> {
+        schema::<NewNote>()
+    }
+
+    fn call<'a>(&'a self, user: &'a User, arguments: Value, _: &'a McpRequest) -> Called<'a> {
+        Box::pin(async move {
+            let new: NewNote = laravel_rust_mcp_access::arguments(arguments).await?;
+            let note = create!(Note {
+                user_id: user.id,
+                body: new.body
+            })
+            .await?;
+            laravel::task::sleep(2.seconds()).await;
+
+            Ok(json!({ "added": note.id }))
+        })
+    }
+}
+
+/// Panics, as a tool with a bug does.
+pub struct Panics;
+
+impl Tool<User> for Panics {
+    fn name(&self) -> &'static str {
+        "notes_panic"
+    }
+
+    fn area(&self) -> Area {
+        Area::Notes
+    }
+
+    fn effect(&self) -> Effect {
+        Effect::Reads
+    }
+
+    fn description(&self, _: &User) -> String {
+        "Panics.".to_owned()
+    }
+
+    fn input_schema(&self) -> Map<String, Value> {
+        no_arguments()
+    }
+
+    fn call<'a>(&'a self, _: &'a User, _: Value, _: &'a McpRequest) -> Called<'a> {
+        Box::pin(async move { panic!("the tool broke") })
+    }
+}
+
 pub struct CountUsers;
 
 impl Tool<User> for CountUsers {
@@ -738,7 +832,11 @@ pub fn configure_within(
         })
         .with_providers(move |providers| {
             providers.add(tokens);
-            providers.add(answer(McpAccessServiceProvider::new(tools()).entrance::<Agents>()));
+            providers.add(answer(
+                McpAccessServiceProvider::new(tools())
+                    .entrance::<Agents>()
+                    .entrance::<Hasty>(),
+            ));
             #[cfg(feature = "ui")]
             providers.add(laravel_rust_wayfinder::WayfinderServiceProvider::new());
         })
@@ -747,6 +845,7 @@ pub fn configure_within(
                 .api(|route| {
                     laravel_rust_mcp_access::routes::<User>(route);
                     laravel_rust_mcp_access::entrance_routes::<Agents>(route, "/agents/mcp");
+                    laravel_rust_mcp_access::entrance_routes::<Hasty>(route, "/hasty/mcp");
                 })
                 .api_prefix("");
             routing.web(|route| {
