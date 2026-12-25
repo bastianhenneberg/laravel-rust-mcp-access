@@ -157,7 +157,7 @@ async fn a_check_that_fails_turns_the_caller_away_without_a_challenge(app: Appli
         .await
         .assert_forbidden()
         .assert_header_missing("www-authenticate");
-    app.post("/hasty/mcp")
+    app.post("/faulty/mcp")
         .header("x-agent", ADA)
         .header("x-check", "panic")
         .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
@@ -174,9 +174,9 @@ async fn a_check_that_fails_turns_the_caller_away_without_a_challenge(app: Appli
     Ok(())
 }
 
-/// A request of Ada's agent at the entrance in a hurry.
-async fn hasty_rpc(app: &Application, method: &str, params: Value) -> TestResponse {
-    app.post("/hasty/mcp")
+/// A request of Ada's agent at `path`.
+async fn ada_rpc(app: &Application, path: &'static str, method: &str, params: Value) -> TestResponse {
+    app.post(path)
         .header("x-agent", ADA)
         .header("mcp-protocol-version", "2025-06-18")
         .json(json!({ "jsonrpc": "2.0", "id": 9, "method": method, "params": params }))
@@ -187,8 +187,9 @@ async fn hasty_rpc(app: &Application, method: &str, params: Value) -> TestRespon
 async fn a_call_past_the_time_limit_is_asked_to_try_again_and_changes_nothing(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
 
-    let called = hasty_rpc(
+    let called = ada_rpc(
         &app,
+        "/hasty/mcp",
         "tools/call",
         json!({ "name": "notes_add_slowly", "arguments": { "body": "Milk" } }),
     )
@@ -222,8 +223,9 @@ fn impatient() -> Application {
 async fn the_applications_own_time_limit_gives_way_to_the_entrances(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
 
-    hasty_rpc(
+    ada_rpc(
         &app,
+        "/hasty/mcp",
         "tools/call",
         json!({ "name": "notes_add_slowly", "arguments": { "body": "Milk" } }),
     )
@@ -238,8 +240,9 @@ async fn the_applications_own_time_limit_gives_way_to_the_entrances(app: Applica
 async fn a_writing_call_that_panics_changes_nothing_and_is_logged_as_failed(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
 
-    hasty_rpc(
+    ada_rpc(
         &app,
+        "/faulty/mcp",
         "tools/call",
         json!({ "name": "notes_add_then_panic", "arguments": { "body": "Milk" } }),
     )
@@ -268,17 +271,22 @@ async fn a_writing_call_that_panics_changes_nothing_and_is_logged_as_failed(app:
 async fn a_tool_that_panics_answers_in_the_protocols_words(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
 
-    hasty_rpc(&app, "tools/call", json!({ "name": "notes_panic", "arguments": {} }))
-        .await
-        .assert_ok()
-        .assert_json(json!({
-            "id": 9,
-            "result": {
-                "isError": true,
-                "content": [{ "type": "text", "text": "[mcp-access.failed] Something went wrong." }],
-            },
-        }));
-    hasty_rpc(&app, "ping", json!({}))
+    ada_rpc(
+        &app,
+        "/faulty/mcp",
+        "tools/call",
+        json!({ "name": "notes_panic", "arguments": {} }),
+    )
+    .await
+    .assert_ok()
+    .assert_json(json!({
+        "id": 9,
+        "result": {
+            "isError": true,
+            "content": [{ "type": "text", "text": "[mcp-access.failed] Something went wrong." }],
+        },
+    }));
+    ada_rpc(&app, "/faulty/mcp", "ping", json!({}))
         .await
         .assert_ok()
         .assert_json(json!({ "id": 9, "result": {} }));

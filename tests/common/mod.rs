@@ -512,38 +512,50 @@ impl McpEntrance for Agents {
     }
 }
 
-/// An entrance in a hurry, at `/hasty/mcp`: callers as for [`Agents`], a time limit of 300 milliseconds, and tools
-/// that take longer or panic. A request with `X-Check: slow` makes the check itself take longer, one with
-/// `X-Check: panic` makes it panic.
+/// An entrance in a hurry, at `/hasty/mcp`: callers as for [`Agents`], a time limit of a second, and a tool that takes
+/// longer. A request with `X-Check: slow` makes the check itself take longer.
 pub struct Hasty;
 
 impl McpEntrance for Hasty {
     type Holder = User;
 
     const NAME: &'static str = "hasty";
-    const TIME_LIMIT: std::time::Duration = std::time::Duration::from_millis(300);
+    const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(1);
 
     fn tools() -> Vec<Arc<dyn Tool<User>>> {
-        vec![
-            Arc::new(ListNotes),
-            Arc::new(AddSlowly),
-            Arc::new(Panics),
-            Arc::new(AddThenPanic),
-        ]
+        vec![Arc::new(AddSlowly)]
     }
 
     async fn caller(request: &Request) -> laravel::Result<Option<Caller<User>>> {
-        match request.header("x-check") {
-            Some("slow") => laravel::task::sleep(2.seconds()).await,
-            Some("panic") => panic!("the check broke"),
-            _ => {}
+        if request.header("x-check") == Some("slow") {
+            laravel::task::sleep(5.seconds()).await;
         }
 
         Agents::caller(request).await
     }
 }
 
-/// Adds a note and then takes two seconds, longer than [`Hasty`] waits.
+/// An entrance with bugs, at `/faulty/mcp`: callers as for [`Agents`], the usual time limit, so that a slow machine
+/// doesn't answer for a panic, and tools that panic. A request with `X-Check: panic` makes the check itself panic.
+pub struct Faulty;
+
+impl McpEntrance for Faulty {
+    type Holder = User;
+
+    const NAME: &'static str = "faulty";
+
+    fn tools() -> Vec<Arc<dyn Tool<User>>> {
+        vec![Arc::new(Panics), Arc::new(AddThenPanic)]
+    }
+
+    async fn caller(request: &Request) -> laravel::Result<Option<Caller<User>>> {
+        assert_ne!(request.header("x-check"), Some("panic"), "the check broke");
+
+        Agents::caller(request).await
+    }
+}
+
+/// Adds a note and then takes five seconds, longer than [`Hasty`] waits.
 pub struct AddSlowly;
 
 impl Tool<User> for AddSlowly {
@@ -575,7 +587,7 @@ impl Tool<User> for AddSlowly {
                 body: new.body
             })
             .await?;
-            laravel::task::sleep(2.seconds()).await;
+            laravel::task::sleep(5.seconds()).await;
 
             Ok(json!({ "added": note.id }))
         })
@@ -886,6 +898,7 @@ pub fn configure_within(
                 McpAccessServiceProvider::new(tools())
                     .entrance::<Agents>()
                     .entrance::<Hasty>()
+                    .entrance::<Faulty>()
                     .entrance::<Racers>(),
             ));
             #[cfg(feature = "ui")]
@@ -897,6 +910,7 @@ pub fn configure_within(
                     laravel_rust_mcp_access::routes::<User>(route);
                     laravel_rust_mcp_access::entrance_routes::<Agents>(route, "/agents/mcp");
                     laravel_rust_mcp_access::entrance_routes::<Hasty>(route, "/hasty/mcp");
+                    laravel_rust_mcp_access::entrance_routes::<Faulty>(route, "/faulty/mcp");
                     laravel_rust_mcp_access::entrance_routes::<Racers>(route, "/racers/mcp");
                 })
                 .api_prefix("");
