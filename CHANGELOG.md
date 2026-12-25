@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.14.2 – 2026-12-25
+
+### Fixed
+
+- A request at an entrance whose body never arrives gets `403` once the entrance's `TIME_LIMIT` is up, as any caller it
+  doesn't know. It got the framework's `503`, and an error in the log with it, though an entrance promises never to
+  answer a `5xx`. The arrival of the body now counts against the time limit.
+- An entrance's `caller` sees every `Content-Type` of a request that names more than one, not only the first.
+- The guide says which requests the framework refuses before an entrance's `caller` sees them: one sent as a form may
+  get `405`, `413`, `400` or `408`, as the framework's method spoofing reads its body first. No such request is let in;
+  have the callers send `application/json`.
+- The guide's limitations said a request after `initialize` without `MCP-Protocol-Version` gets `400`. Since 0.14.0 it
+  is answered in 2025-06-18, the oldest version the server speaks, as the rest of the guide says.
+
 ## 0.14.1 – 2026-12-25
 
 ### Fixed
