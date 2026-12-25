@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.14.1 – 2026-12-25
+
+### Fixed
+
+- An entrance's `caller` sees the body as it came whatever its `Content-Type` says. A `multipart/form-data` body
+  reached it as none, and so did JSON the framework couldn't parse, which turned away with `403` a caller whose
+  signature held; as no signature covers the `Content-Type`, anyone on the way could do that to a valid request. A
+  caller it lets in whose body isn't JSON gets the protocol's parse error, `-32700`, as at `/mcp`. `/mcp` reads a body
+  as before.
+
 ## 0.14.0 – 2026-12-25
 
 An application opens entrances of its own beside `/mcp`, for callers it checks itself, such as the agents of a server it
