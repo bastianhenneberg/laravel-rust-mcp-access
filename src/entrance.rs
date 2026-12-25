@@ -146,11 +146,11 @@ pub trait McpEntrance: Send + Sync + 'static {
     /// through the agent, and only reads unless the caller may [write](Access::ReadWrite).
     fn tools() -> Vec<Arc<dyn Tool<Self::Holder>>>;
 
-    /// Who sends `request`, as the application checks it: with the body as it came, [`Request::content`], and the
-    /// path, [`OriginalUri`](laravel::axum::extract::OriginalUri) among its extensions. `None` turns it away with
-    /// `403`. Asked for every request, before anything else reads its body, so a holder's rights count as they are
-    /// now; whether they may use MCP at all is for this check to answer, as [`McpHolder::may_use_mcp`] is asked only
-    /// of token holders.
+    /// Who sends `request`, as the application checks it: with the body as it came, [`Request::content`], whatever
+    /// its `Content-Type` says, and the path, [`OriginalUri`](laravel::axum::extract::OriginalUri) among its
+    /// extensions. `None` turns it away with `403`. Asked for every request, before anything else reads its body, so
+    /// a holder's rights count as they are now; whether they may use MCP at all is for this check to answer, as
+    /// [`McpHolder::may_use_mcp`] is asked only of token holders.
     ///
     /// # Errors
     ///

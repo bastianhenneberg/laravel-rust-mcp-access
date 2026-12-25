@@ -700,10 +700,10 @@ Otherwise anyone who sends another `Host` has the server describe itself as that
 Some callers sign in with no token: the agents of a server the application trusts, which sign each request with a key
 the two share, and act for a person of the application. For them the application opens an entrance of its own beside
 `/mcp`, such as `POST /agents/mcp`. It is a type that implements [`McpEntrance`]: its name, its own list of tools, and
-`caller`, which checks a request as it came, with its body untouched in `Request::content` and its path as it arrived
-in `OriginalUri`, and answers who calls: a [`Caller`] made of the holder, the [`Agent`] (whom it acts for, and its
-session) and how far it may act. Register it with `.entrance::<Agents>()` on the provider and mount it with
-`entrance_routes::<Agents>(route, "/agents/mcp")` among the API routes.
+`caller`, which checks a request as it came, with its body untouched in `Request::content`, whatever its `Content-Type`
+says, and its path as it arrived in `OriginalUri`, and answers who calls: a [`Caller`] made of the holder, the [`Agent`]
+(whom it acts for, and its session) and how far it may act. Register it with `.entrance::<Agents>()` on the provider and
+mount it with `entrance_routes::<Agents>(route, "/agents/mcp")` among the API routes.
 
 ```rust,no_run
 # use laravel_rust_mcp_access::{McpAccessServiceProvider, McpEntrance};

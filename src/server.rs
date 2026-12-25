@@ -8,7 +8,7 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use laravel::axum::body::Body;
 use laravel::axum::http::HeaderMap;
-use laravel::axum::http::header::{RETRY_AFTER, WWW_AUTHENTICATE};
+use laravel::axum::http::header::{CONTENT_TYPE, RETRY_AFTER, WWW_AUTHENTICATE};
 use laravel::axum::http::request::Parts;
 use laravel::config::app::App;
 use laravel::db;
@@ -130,19 +130,16 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
 /// [`serve`], for the caller `E` checked, and never with `401`, `WWW-Authenticate`, `429` or a `5xx`.
 ///
 /// Nothing reads the body before the caller is known, so a request the check turns away gets `403` whatever it holds.
-/// The rest runs as a task of its own within [`McpEntrance::TIME_LIMIT`]: past it, or when it panics, the caller still
-/// gets an answer of the protocol's.
-pub(crate) async fn serve_entrance<E: McpEntrance>(
-    parts: Parts,
-    read: Result<Request, laravel::Error>,
-) -> laravel::Result<Response> {
+/// The check gets the bytes as they came, whatever the `Content-Type` says. The rest runs as a task of its own within
+/// [`McpEntrance::TIME_LIMIT`]: past it, or when it panics, the caller still gets an answer of the protocol's.
+pub(crate) async fn serve_entrance<E: McpEntrance>(parts: Parts, body: Body) -> laravel::Result<Response> {
     if let Some(refusal) = refusal(&unread(&parts), &Value::Null).await? {
         return Ok(refusal);
     }
-    let request = match read {
+    let request = match as_sent(&parts, body).await {
         Ok(request) => request,
         Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => return Err(error),
-        // A body the framework can't read reaches the check as none, which no signature covers.
+        // A body that doesn't arrive whole reaches the check as none, which no signature covers.
         Err(error) if error.status().is_client_error() => unread(&parts),
         Err(error) => {
             laravel::report(error);
@@ -186,6 +183,22 @@ pub(crate) async fn serve_entrance<E: McpEntrance>(
 
 /// What the client of an entrance reads when its caller is turned away.
 const CALLER_REFUSED: &str = "The caller isn't allowed here.";
+
+/// The request with its body read as the bytes that came, up to the route's limit, whatever its `Content-Type` says:
+/// the framework would read a multipart form into fields and refuse JSON it can't parse, and neither is what a
+/// signature over the body covers. The `Content-Type` is the client's still, for the check and the protocol to read.
+async fn as_sent(parts: &Parts, body: Body) -> laravel::Result<Request> {
+    let mut untyped = parts.clone();
+    untyped.headers.remove(CONTENT_TYPE);
+    let mut request = Request::from_http(laravel::axum::http::Request::from_parts(untyped, body));
+    request.load_input().await?;
+
+    let mut read = request.into_http();
+    if let Some(content_type) = parts.headers.get(CONTENT_TYPE) {
+        read.headers_mut().insert(CONTENT_TYPE, content_type.clone());
+    }
+    Ok(Request::from_http(read))
+}
 
 /// The request without its body, for the host check, which reads only the head, and for a body that can't be read.
 fn unread(parts: &Parts) -> Request {

@@ -740,3 +740,79 @@ async fn a_batch_of_a_known_caller_runs_nothing(app: Application) -> laravel::Re
 
     Ok(())
 }
+
+const PING: &str = r#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#;
+const BROKEN: &str = r#"{"jsonrpc":"2.0","id":7,"#;
+
+/// The same bytes under each `Content-Type` a client or a proxy on the way may give them, none of which a signature
+/// covers.
+const TYPED: [(&str, &str); 6] = [
+    ("application/json", PING),
+    ("text/plain", PING),
+    ("application/x-www-form-urlencoded", PING),
+    ("multipart/form-data; boundary=x", PING),
+    ("application/json", BROKEN),
+    ("text/plain", BROKEN),
+];
+
+async fn typed(app: &Application, agent: &str, signed: &str, content_type: &str, body: &'static str) -> TestResponse {
+    app.post("/agents/mcp")
+        .header("x-agent", agent)
+        .header("x-signed", signed)
+        .header("mcp-protocol-version", "2025-06-18")
+        .header("content-type", content_type)
+        .body(body)
+        .await
+}
+
+#[laravel::test(app = common::create)]
+async fn the_check_sees_the_bytes_that_came_whatever_their_type_says(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    for (pair, (content_type, body)) in TYPED.into_iter().enumerate() {
+        // Each pair in a session of its own, below the entrance's limit.
+        let ada = format!("Ada;job:42;pair-{pair};rw");
+        let answered = typed(&app, &ada, body, content_type, body).await;
+        if body == PING {
+            answered.assert_ok().assert_json(json!({ "id": 7, "result": {} }));
+        } else {
+            answered
+                .assert_status(400)
+                .assert_json(json!({ "id": null, "error": { "code": -32700 } }));
+        }
+        // Bytes other than the signed ones, or a caller it doesn't know, are turned away under every type alike.
+        typed(&app, &ada, "something else", content_type, body)
+            .await
+            .assert_forbidden();
+        typed(&app, "Nobody;job:42;;rw", body, content_type, body)
+            .await
+            .assert_forbidden();
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn mcp_reads_a_body_by_its_type_as_before(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let token = ada.token(&[Area::Notes], Access::Read).await?;
+
+    for (content_type, body) in TYPED {
+        let answered = app
+            .post("/mcp")
+            .header("authorization", format!("Bearer {token}"))
+            .header("mcp-protocol-version", "2025-06-18")
+            .header("content-type", content_type)
+            .body(body)
+            .await;
+        if body == PING && !content_type.starts_with("multipart/") {
+            answered.assert_ok().assert_json(json!({ "id": 7, "result": {} }));
+        } else {
+            answered
+                .assert_status(400)
+                .assert_json(json!({ "id": null, "error": { "code": -32700 } }));
+        }
+    }
+
+    Ok(())
+}
