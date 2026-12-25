@@ -42,7 +42,8 @@ const en = {
     'mcp-access.overview.tokens_hint':
         'The tokens of every account. “Connected” means used within the last 10 minutes.',
     'mcp-access.overview.actions_title': 'MCP log',
-    'mcp-access.overview.actions_hint': 'What tokens changed, refused attempts included. Reading isn’t logged.',
+    'mcp-access.overview.actions_hint':
+        'What tokens and agents changed, refused attempts included. Reading isn’t logged.',
     'mcp-access.overview.holder': 'Account',
     'mcp-access.overview.status': 'Status',
     'mcp-access.overview.token': 'Token',
@@ -88,12 +89,12 @@ const en = {
     'mcp-access.tokens.revoke_description': 'Clients using this token lose access right away.',
     'mcp-access.actions.title': 'My MCP actions',
     'mcp-access.actions.description':
-        'What your tokens changed lately, refused attempts included. Only changes are logged, not reading.',
+        'What your tokens and agents changed lately, refused attempts included. Only changes are logged, not reading.',
     'mcp-access.actions.empty': 'No actions yet.',
     'mcp-access.actions.columns.created': 'When',
     'mcp-access.actions.columns.holder': 'Account',
     'mcp-access.actions.columns.tool': 'Tool',
-    'mcp-access.actions.columns.token': 'Token',
+    'mcp-access.actions.columns.through': 'Through',
     'mcp-access.actions.columns.arguments': 'Given',
     'mcp-access.actions.outcomes.done': 'Done',
     'mcp-access.actions.outcomes.suggested': 'Suggested',
@@ -104,6 +105,7 @@ const en = {
     'mcp-access.actions.via_browser_by': 'In the browser (:name)',
     'mcp-access.actions.via_agent': 'Agent for :principal',
     'mcp-access.actions.via_agent_in': 'Agent for :principal (:session)',
+    'mcp-access.actions.agent': 'Agent',
 } as const;
 
 /** A text of the package, such as `mcp-access.tokens.title`. */
@@ -146,7 +148,7 @@ const de: Record<MessageKey, string> = {
     'mcp-access.overview.tokens_hint': 'Die Tokens aller Konten. „Verbunden“ heißt: in den letzten 10 Minuten benutzt.',
     'mcp-access.overview.actions_title': 'MCP-Protokoll',
     'mcp-access.overview.actions_hint':
-        'Was Tokens geändert haben, abgelehnte Versuche eingeschlossen. Lesen kommt nicht ins Protokoll.',
+        'Was Tokens und Agenten geändert haben, abgelehnte Versuche eingeschlossen. Lesen kommt nicht ins Protokoll.',
     'mcp-access.overview.holder': 'Konto',
     'mcp-access.overview.status': 'Status',
     'mcp-access.overview.token': 'Token',
@@ -192,12 +194,12 @@ const de: Record<MessageKey, string> = {
     'mcp-access.tokens.revoke_description': 'Clients mit diesem Token verlieren sofort den Zugang.',
     'mcp-access.actions.title': 'Meine MCP-Aktionen',
     'mcp-access.actions.description':
-        'Was deine Tokens zuletzt geändert haben, abgelehnte Versuche eingeschlossen. Nur Änderungen kommen ins Protokoll, Lesen nicht.',
+        'Was deine Tokens und Agenten zuletzt geändert haben, abgelehnte Versuche eingeschlossen. Nur Änderungen kommen ins Protokoll, Lesen nicht.',
     'mcp-access.actions.empty': 'Noch keine Aktionen.',
     'mcp-access.actions.columns.created': 'Wann',
     'mcp-access.actions.columns.holder': 'Konto',
     'mcp-access.actions.columns.tool': 'Werkzeug',
-    'mcp-access.actions.columns.token': 'Token',
+    'mcp-access.actions.columns.through': 'Über',
     'mcp-access.actions.columns.arguments': 'Angaben',
     'mcp-access.actions.outcomes.done': 'Erledigt',
     'mcp-access.actions.outcomes.suggested': 'Vorgeschlagen',
@@ -208,6 +210,7 @@ const de: Record<MessageKey, string> = {
     'mcp-access.actions.via_browser_by': 'Im Browser (:name)',
     'mcp-access.actions.via_agent': 'Agent für :principal',
     'mcp-access.actions.via_agent_in': 'Agent für :principal (:session)',
+    'mcp-access.actions.agent': 'Agent',
 };
 
 export const messages: Record<string, Record<MessageKey, string>> = { en, de };

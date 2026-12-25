@@ -114,13 +114,19 @@ export function McpActionLog({
                     <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono wrap-break-word">{breakable(action.tool)}</span>
                         <Badge variant={outcome.variant}>{t(outcome.name)}</Badge>
+                        {/* Where the column that names it is hidden, the badge says an agent acted. */}
+                        {action.agent && (
+                            <Badge variant="outline" className="md:hidden">
+                                {t('mcp-access.actions.agent')}
+                            </Badge>
+                        )}
                     </div>
                 );
             },
         },
         {
-            id: 'token',
-            header: t('mcp-access.actions.columns.token'),
+            id: 'through',
+            header: t('mcp-access.actions.columns.through'),
             showFrom: 'md',
             cell: (action) => {
                 if (action.agent) {

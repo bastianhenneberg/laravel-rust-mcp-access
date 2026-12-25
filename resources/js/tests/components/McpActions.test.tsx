@@ -57,7 +57,7 @@ describe.each(['de', 'en'])('MCP actions (%s)', (locale) => {
         expect(screen.getByText('users_update').querySelector('wbr')).toBeTruthy();
         expect(screen.getByText(t('outcomes.done'))).toBeTruthy();
         expect(screen.getByText(t('outcomes.denied'))).toBeTruthy();
-        expect(screen.getByRole('columnheader', { name: t('columns.token') })).toBeTruthy();
+        expect(screen.getByRole('columnheader', { name: t('columns.through') })).toBeTruthy();
         expect(screen.getAllByText('Laptop').length).toBe(2);
         expect(screen.getByText('name: "Nora", password: "[removed]"')).toBeTruthy();
         expect(screen.queryByText(/Ada Lovelace/)).toBeNull();
@@ -98,6 +98,17 @@ describe.each(['de', 'en'])('MCP actions (%s)', (locale) => {
         expect(screen.getByText(t('via_agent_in', { principal: 'job:42', session: 'support' }))).toBeTruthy();
         expect(screen.getByText(t('via_agent', { principal: 'order:7' }))).toBeTruthy();
         expect(screen.getByText(t('outcomes.suggested'))).toBeTruthy();
+        expect(screen.getByRole('columnheader', { name: t('columns.through') })).toBeTruthy();
+        // That column is hidden on a narrow screen, where a badge beside the tool says an agent acted instead.
+        const badges = screen.getAllByText(t('agent'));
+        expect(badges.length).toBe(2);
+        expect(badges.every((badge) => badge.classList.contains('md:hidden'))).toBe(true);
+    });
+
+    it('marks no call with a token as an agent’s', () => {
+        renderIn(<McpActionLog actions={[done, denied]} holders />);
+
+        expect(screen.queryByText(t('agent'))).toBeNull();
     });
 
     it('names whose token it was among everyone’s, linking those still there', () => {
