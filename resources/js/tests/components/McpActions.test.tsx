@@ -95,20 +95,37 @@ describe.each(['de', 'en'])('MCP actions (%s)', (locale) => {
         const suggested: McpActionEntry = { ...agent, id: 5, agent: 'order:7', session: null, outcome: 'suggested' };
         renderIn(<McpActionLog actions={[agent, suggested]} holders />);
 
-        expect(screen.getByText(t('via_agent_in', { principal: 'job:42', session: 'support' }))).toBeTruthy();
-        expect(screen.getByText(t('via_agent', { principal: 'order:7' }))).toBeTruthy();
         expect(screen.getByText(t('outcomes.suggested'))).toBeTruthy();
         expect(screen.getByRole('columnheader', { name: t('columns.through') })).toBeTruthy();
-        // That column is hidden on a narrow screen, where a badge beside the tool says an agent acted instead.
-        const badges = screen.getAllByText(t('agent'));
-        expect(badges.length).toBe(2);
-        expect(badges.every((badge) => badge.classList.contains('md:hidden'))).toBe(true);
+        // That column is hidden on a narrow screen, where a badge beside the tool says the same.
+        for (const through of [
+            t('via_agent_in', { principal: 'job:42', session: 'support' }),
+            t('via_agent', { principal: 'order:7' }),
+        ]) {
+            const shown = screen.getAllByText(through);
+            expect(shown.length).toBe(2);
+            expect(shown.filter((badge) => badge.classList.contains('md:hidden')).length).toBe(1);
+        }
+    });
+
+    it('lets the badge grow to as many lines as a long name takes, broken anywhere', () => {
+        const principal = `person:${'maximiliane.mustermann'.repeat(12)}`;
+        const session = 'Rückfrage zur Rechnung vom Dezember';
+        renderIn(<McpActionLog actions={[{ ...done, id: 6, token: '', agent: principal, session }]} holders />);
+
+        const badge = screen
+            .getAllByText(t('via_agent_in', { principal, session }))
+            .find((shown) => shown.classList.contains('md:hidden'));
+        // A badge is one line high and cuts off the rest; a name without a place to break would widen the table.
+        expect(badge?.classList.contains('h-auto')).toBe(true);
+        expect(badge?.classList.contains('whitespace-normal')).toBe(true);
+        expect(badge?.classList.contains('wrap-anywhere')).toBe(true);
     });
 
     it('marks no call with a token as an agent’s', () => {
-        renderIn(<McpActionLog actions={[done, denied]} holders />);
+        const { container } = renderIn(<McpActionLog actions={[done, denied]} holders />);
 
-        expect(screen.queryByText(t('agent'))).toBeNull();
+        expect(container.querySelector('.md\\:hidden')).toBeNull();
     });
 
     it('names whose token it was among everyone’s, linking those still there', () => {

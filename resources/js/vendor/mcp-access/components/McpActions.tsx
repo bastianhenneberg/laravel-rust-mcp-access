@@ -76,6 +76,10 @@ export function McpActionLog({
     const DataTable = useDataTable();
     const { t, locale } = useTranslation();
     const when = (at: string) => new Date(at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
+    const viaAgent = (principal: string, session: string | null) =>
+        session
+            ? t('mcp-access.actions.via_agent_in', { principal, session })
+            : t('mcp-access.actions.via_agent', { principal });
 
     const columns: McpTableColumn<McpActionEntry>[] = [
         {
@@ -114,10 +118,11 @@ export function McpActionLog({
                     <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono wrap-break-word">{breakable(action.tool)}</span>
                         <Badge variant={outcome.variant}>{t(outcome.name)}</Badge>
-                        {/* Where the column that names it is hidden, the badge says an agent acted. */}
+                        {/* Where the column that names it is hidden, the badge says for whom an agent acted, on as many
+                            lines as that takes: a badge is one line high and cuts off the rest. */}
                         {action.agent && (
-                            <Badge variant="outline" className="md:hidden">
-                                {t('mcp-access.actions.agent')}
+                            <Badge variant="outline" className="h-auto whitespace-normal wrap-anywhere md:hidden">
+                                {viaAgent(action.agent, action.session)}
                             </Badge>
                         )}
                     </div>
@@ -130,9 +135,7 @@ export function McpActionLog({
             showFrom: 'md',
             cell: (action) => {
                 if (action.agent) {
-                    return action.session
-                        ? t('mcp-access.actions.via_agent_in', { principal: action.agent, session: action.session })
-                        : t('mcp-access.actions.via_agent', { principal: action.agent });
+                    return viaAgent(action.agent, action.session);
                 }
                 if (!action.via_browser) {
                     return action.token;

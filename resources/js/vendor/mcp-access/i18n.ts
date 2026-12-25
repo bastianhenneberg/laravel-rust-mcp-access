@@ -105,7 +105,6 @@ const en = {
     'mcp-access.actions.via_browser_by': 'In the browser (:name)',
     'mcp-access.actions.via_agent': 'Agent for :principal',
     'mcp-access.actions.via_agent_in': 'Agent for :principal (:session)',
-    'mcp-access.actions.agent': 'Agent',
 } as const;
 
 /** A text of the package, such as `mcp-access.tokens.title`. */
@@ -210,7 +209,6 @@ const de: Record<MessageKey, string> = {
     'mcp-access.actions.via_browser_by': 'Im Browser (:name)',
     'mcp-access.actions.via_agent': 'Agent für :principal',
     'mcp-access.actions.via_agent_in': 'Agent für :principal (:session)',
-    'mcp-access.actions.agent': 'Agent',
 };
 
 export const messages: Record<string, Record<MessageKey, string>> = { en, de };
