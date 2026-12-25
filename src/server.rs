@@ -273,10 +273,10 @@ async fn serve_caller<E: McpEntrance>(
     if !feature::active(crate::endpoint).await? {
         return Ok(laravel::abort(404).into_response());
     }
-    let counted = agent.session().map_or_else(
-        || Holder::of(&holder).map(|holder| holder.to_string()),
-        |session| Ok(format!("session:{session}")),
-    )?;
+    let whose = Holder::of(&holder)?;
+    let counted = agent
+        .session()
+        .map_or_else(|| whose.to_string(), |session| format!("{whose}:session:{session}"));
     if let Err(limited) = rate_limit::attempt(&format!("mcp:{}:{counted}", E::NAME), E::LIMIT).await? {
         let seconds = seconds_to_wait(&limited);
         let answer = async {

@@ -581,11 +581,17 @@ async fn the_limit_counts_each_session_apart_and_answers_with_200(app: Applicati
         .assert_header_missing("retry-after")
         .assert_json(json!({ "id": 7, "error": { "code": -32000 } }));
 
-    // Another session of the same holder, and `/mcp` with a token of hers, count apart.
+    // Another session of the same holder, another holder's session of the same name, and `/mcp` with a token of hers,
+    // count apart.
     agent_call(&app, "Ada;job:42;other;rw", "notes_list", json!({})).await["result"]["isError"]
         .as_bool()
         .filter(|is_error| !is_error)
         .expect("the other session isn't slowed down");
+    User::named("Bea").await?;
+    agent_call(&app, "Bea;job:42;support;rw", "notes_list", json!({})).await["result"]["isError"]
+        .as_bool()
+        .filter(|is_error| !is_error)
+        .expect("another holder's session of the same name isn't slowed down");
     let token = ada.token(&[Area::Notes], Access::ReadWrite).await?;
     app.post("/mcp")
         .header("authorization", format!("Bearer {token}"))

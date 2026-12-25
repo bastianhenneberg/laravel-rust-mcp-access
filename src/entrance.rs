@@ -130,8 +130,8 @@ pub trait McpEntrance: Send + Sync + 'static {
     /// other entrances.
     const NAME: &'static str;
 
-    /// How many requests a caller may send, counted per [session](Agent::session), or per holder for an agent without
-    /// one: 50 a minute unless set, as at `/mcp`.
+    /// How many requests a caller may send, counted per [session](Agent::session) of a holder, or per holder for an
+    /// agent without one: 50 a minute unless set, as at `/mcp`.
     const LIMIT: Limit = Limit::per_minute(50);
 
     /// How long a request may take, the check included: 25 seconds unless set, less than the 30 seconds the framework
@@ -220,7 +220,8 @@ impl Agent {
     }
 
     /// The agent, in `session`, such as the name of a conversation: its calls count against the entrance's
-    /// [limit](McpEntrance::LIMIT) apart from those of its holder's other sessions. Name only a session the check
+    /// [limit](McpEntrance::LIMIT) per session of a holder, apart from those of its holder's other sessions and from
+    /// another holder's session of the same name. Name only a session the check
     /// vouches for, such as one the caller's signature covers, never one the client chooses itself, such as
     /// `Mcp-Session-Id`: a client that names a new session each time would never reach the limit.
     #[must_use]

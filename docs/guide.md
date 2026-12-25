@@ -803,7 +803,7 @@ gone while MCP is switched off. What differs:
 - **Closed, with a reason.** A tool of the entrance the caller may not use now is missing from the list, and a call of it
   answers with `closed(holder, area)` as the tool's error (`isError`), such as where to switch the area on; without it,
   as for a tool that isn't there.
-- **Its own limit.** Each entrance counts apart from `/mcp` and the others, per session of the agent or, without one,
+- **Its own limit.** Each entrance counts apart from `/mcp` and the others, per session of a holder (two holders' sessions of the same name count apart) or, without one,
   per holder: `LIMIT`, 50 a minute unless the entrance says otherwise. It counts only the session `caller` names with
   `Agent::in_session`, never the `Mcp-Session-Id` a client sends, which the client chooses itself: name one the check
   vouches for, such as one the caller's signature covers. Over it, the answer is `200`, as such a client gives
