@@ -176,7 +176,7 @@ impl<U: McpHolder> fmt::Debug for Caller<U> {
 }
 
 /// An agent that calls through an [entrance](McpEntrance): whom it acts for and in which session, as the log keeps
-/// them.
+/// them. The limit counts only the session the check names here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Agent {
     principal: String,
@@ -184,8 +184,10 @@ pub struct Agent {
 }
 
 impl Agent {
-    /// The most characters the log keeps of the principal and of the session.
-    pub const LONGEST: usize = 255;
+    /// The most characters the log keeps of the principal.
+    pub const LONGEST_PRINCIPAL: usize = 256;
+    /// The most characters the log keeps of the session.
+    pub const LONGEST_SESSION: usize = 255;
 
     /// An agent acting for `principal`, such as `person`, `job:42` or `channel:support`, in no session.
     #[must_use]
@@ -197,7 +199,9 @@ impl Agent {
     }
 
     /// The agent, in `session`, such as the name of a conversation: its calls count against the entrance's
-    /// [limit](McpEntrance::LIMIT) apart from those of its holder's other sessions.
+    /// [limit](McpEntrance::LIMIT) apart from those of its holder's other sessions. Name only a session the check
+    /// vouches for, such as one the caller's signature covers, never one the client chooses itself, such as
+    /// `Mcp-Session-Id`: a client that names a new session each time would never reach the limit.
     #[must_use]
     pub fn in_session(mut self, session: impl Into<String>) -> Self {
         self.session = Some(session.into());

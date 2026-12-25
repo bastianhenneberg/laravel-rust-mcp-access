@@ -786,11 +786,13 @@ gone while MCP is switched off. What differs:
   answers with `closed(holder, area)` as the tool's error (`isError`), such as where to switch the area on; without it,
   as for a tool that isn't there.
 - **Its own limit.** Each entrance counts apart from `/mcp` and the others, per session of the agent or, without one,
-  per holder: `LIMIT`, 50 a minute unless the entrance says otherwise. Over it, the answer is `200`, as such a client gives
+  per holder: `LIMIT`, 50 a minute unless the entrance says otherwise. It counts only the session `caller` names with
+  `Agent::in_session`, never the `Mcp-Session-Id` a client sends, which the client chooses itself: name one the check
+  vouches for, such as one the caller's signature covers. Over it, the answer is `200`, as such a client gives
   up the connection on a `429`: a call of a tool gets the tool's error, any other request a JSON-RPC error, both saying
   how many seconds to wait in `retryAfter`.
 - **The agent in the log.** Every call that writes is logged as `Origin::Agent`, with whom the agent acted for and its
-  session, each kept to its first 255 characters.
+  session, the principal kept to its first 256 characters and the session to its first 255.
 
 # Tools
 

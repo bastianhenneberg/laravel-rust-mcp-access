@@ -147,8 +147,10 @@ pub(crate) async fn record(
         outcome,
         token_id: token.map(|token| token.id),
         token_name: token.map(|token| token.name.clone()),
-        agent_principal: agent.map(|agent| kept(agent.principal())),
-        agent_session: agent.and_then(Agent::session).map(kept),
+        agent_principal: agent.map(|agent| kept(agent.principal(), Agent::LONGEST_PRINCIPAL)),
+        agent_session: agent
+            .and_then(Agent::session)
+            .map(|session| kept(session, Agent::LONGEST_SESSION)),
         created_at: laravel::now().timestamp(),
     })
     .await?;
@@ -156,9 +158,9 @@ pub(crate) async fn record(
     Ok(())
 }
 
-/// `text` as the log keeps an agent's names: its first [`Agent::LONGEST`] characters.
-fn kept(text: &str) -> String {
-    text.chars().take(Agent::LONGEST).collect()
+/// `text` as the log keeps an agent's names: its first `longest` characters.
+fn kept(text: &str, longest: usize) -> String {
+    text.chars().take(longest).collect()
 }
 
 /// Logs a change made in the browser to `holder`, such as setting up a service account or issuing it a token, as
@@ -476,12 +478,12 @@ fn without_nul(text: &str) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::{SecretFields, kept, loggable};
+    use super::{Agent, SecretFields, kept, loggable};
 
     #[test]
-    fn the_log_keeps_the_first_255_characters_of_an_agents_name() {
-        assert_eq!(kept(&"ä".repeat(300)), "ä".repeat(255));
-        assert_eq!(kept("job:42"), "job:42");
+    fn the_log_keeps_the_first_characters_of_an_agents_names() {
+        assert_eq!(kept(&"ä".repeat(300), Agent::LONGEST_PRINCIPAL), "ä".repeat(256));
+        assert_eq!(kept("job:42", Agent::LONGEST_PRINCIPAL), "job:42");
     }
 
     #[test]

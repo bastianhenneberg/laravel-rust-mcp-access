@@ -6,7 +6,7 @@ use laravel::db::{Driver, Transaction, col};
 pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .alter("mcp_actions", |table| {
-            table.string("agent_principal").nullable();
+            table.string("agent_principal").length(256).nullable();
             table.string("agent_session").nullable();
         })
         .await?;

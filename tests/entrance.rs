@@ -324,22 +324,28 @@ async fn a_call_run_again_after_a_conflict_is_logged_by_what_its_last_attempt_di
 }
 
 #[laravel::test(app = common::create)]
-async fn a_principal_too_long_for_the_log_is_kept_shortened(app: Application) -> laravel::Result<()> {
+async fn a_principal_or_session_too_long_for_the_log_is_kept_shortened(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
     let principal = "x".repeat(300);
+    let session = "y".repeat(300);
 
     agent_call(
         &app,
-        &format!("Ada;{principal};;rw"),
+        &format!("Ada;{principal};{session};rw"),
         "notes_add",
         json!({ "body": "Milk" }),
     )
     .await;
 
-    let Origin::Agent { principal: kept, .. } = McpAction::query().first().await?.or_abort(404)?.origin() else {
+    let Origin::Agent {
+        principal: kept,
+        session: kept_session,
+    } = McpAction::query().first().await?.or_abort(404)?.origin()
+    else {
         panic!("logged as the agent's");
     };
-    assert_eq!(kept, "x".repeat(255));
+    assert_eq!(kept, "x".repeat(256));
+    assert_eq!(kept_session, Some("y".repeat(255)));
 
     Ok(())
 }
