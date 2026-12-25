@@ -454,8 +454,9 @@ impl Tool<User> for SuggestNote {
 
 /// The agents of a server the tests' application trusts, at `/agents/mcp`. Who calls is named in `X-Agent`, as
 /// `user;principal;session;access`, with an empty session for none and `r` or `rw` for the access. A request with
-/// `X-Signed` must send it with exactly the body, as a signature over the body as it came would. The user called
-/// Broken makes the check fail with a `401`; Quiet's agents get no word on a closed tool.
+/// `X-Signed` must send it with exactly the body, as a signature over the body as it came would, and one with
+/// `X-Typed` must reach the check with exactly the `Content-Type`s it lists. The user called Broken makes the check
+/// fail with a `401`; Quiet's agents get no word on a closed tool.
 pub struct Agents;
 
 impl McpEntrance for Agents {
@@ -488,6 +489,13 @@ impl McpEntrance for Agents {
         if request
             .header("x-signed")
             .is_some_and(|signed| signed.as_bytes() != body)
+        {
+            return Ok(None);
+        }
+        let types: Vec<_> = request.headers().get_all("content-type").iter().collect();
+        if request
+            .header("x-typed")
+            .is_some_and(|typed| types != typed.split(", ").collect::<Vec<_>>())
         {
             return Ok(None);
         }

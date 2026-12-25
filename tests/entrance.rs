@@ -4,6 +4,8 @@
 mod common;
 
 use common::{Area, Note, User};
+use laravel::axum::body::{Body, Bytes};
+use laravel::axum::http;
 use laravel::db::{self, Driver};
 use laravel::feature;
 use laravel::model::update;
@@ -11,6 +13,7 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel_rust_mcp_access::{Access, AreaState, McpAction, McpSettings, Origin, Outcome, ToolPanicked};
 use serde_json::Value;
+use tower::ServiceExt;
 
 /// A request of an agent of `name`, as `user;principal;session;access` names it, as a client of 2025-06-18 sends it
 /// after `initialize`.
@@ -207,7 +210,22 @@ async fn a_call_past_the_time_limit_is_asked_to_try_again_and_changes_nothing(ap
     Ok(())
 }
 
-/// The test application whose API routes time out after 100 milliseconds, before the entrance in a hurry would.
+#[laravel::test(app = common::create)]
+async fn a_body_that_never_arrives_is_turned_away_at_the_time_limit(app: Application) -> laravel::Result<()> {
+    let stalled = laravel::stream::once(std::future::pending::<std::io::Result<Bytes>>());
+    let request = http::Request::post("/hasty/mcp")
+        .header("host", "localhost")
+        .header("x-agent", ADA)
+        .body(Body::from_stream(stalled))?;
+
+    let response = app.into_router().oneshot(request).await?;
+
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    Ok(())
+}
+
+/// The test application whose API routes time out after 100 milliseconds, before the entrance in a hurry does.
 fn impatient() -> Application {
     common::configure_within(
         |provider| provider,
@@ -769,8 +787,40 @@ async fn typed(app: &Application, agent: &str, signed: &str, content_type: &str,
         .header("x-signed", signed)
         .header("mcp-protocol-version", "2025-06-18")
         .header("content-type", content_type)
+        .header("x-typed", content_type)
         .body(body)
         .await
+}
+
+#[laravel::test(app = common::create)]
+async fn the_check_sees_every_content_type_a_request_came_with(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    let request = http::Request::post("/agents/mcp")
+        .header("host", "localhost")
+        .header("x-agent", ADA)
+        .header("x-typed", "application/json, text/plain")
+        .header("content-type", "application/json")
+        .header("content-type", "text/plain")
+        .body(Body::from(PING))?;
+    let response = app.into_router().oneshot(request).await?;
+
+    assert_eq!(response.status(), StatusCode::OK);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_body_over_the_limit_gets_413_whatever_its_type_says(app: Application) -> laravel::Result<()> {
+    for (content_type, _) in TYPED {
+        app.post("/agents/mcp")
+            .header("content-type", content_type)
+            .body(" ".repeat(256 * 1024 + 1))
+            .await
+            .assert_status(413);
+    }
+
+    Ok(())
 }
 
 #[laravel::test(app = common::create)]

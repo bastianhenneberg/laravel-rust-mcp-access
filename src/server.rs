@@ -129,28 +129,19 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
 /// Answers every MCP request at the route [`entrance_routes`](crate::entrance_routes) gives the entrance `E`: as
 /// [`serve`], for the caller `E` checked, and never with `401`, `WWW-Authenticate`, `429` or a `5xx`.
 ///
-/// Nothing reads the body before the caller is known, so a request the check turns away gets `403` whatever it holds.
-/// The check gets the bytes as they came, whatever the `Content-Type` says. The rest runs as a task of its own within
-/// [`McpEntrance::TIME_LIMIT`]: past it, or when it panics, the caller still gets an answer of the protocol's.
+/// Nothing here interprets the body before the caller is known, so a request the check turns away gets `403` whatever
+/// it holds: the check gets the bytes as they came, whatever the `Content-Type` says. Reading them, the check and the
+/// rest run as a task of their own within [`McpEntrance::TIME_LIMIT`]: past it, or when it panics, a known caller still
+/// gets an answer of the protocol's, any other, such as one whose body never arrives whole, `403`.
 pub(crate) async fn serve_entrance<E: McpEntrance>(parts: Parts, body: Body) -> laravel::Result<Response> {
     if let Some(refusal) = refusal(&unread(&parts), &Value::Null).await? {
         return Ok(refusal);
     }
-    let request = match as_sent(&parts, body).await {
-        Ok(request) => request,
-        Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => return Err(error),
-        // A body that doesn't arrive whole reaches the check as none, which no signature covers.
-        Err(error) if error.status().is_client_error() => unread(&parts),
-        Err(error) => {
-            laravel::report(error);
-            return Ok(turned_away(&Value::Null, CALLER_REFUSED));
-        }
-    };
 
     let known = Arc::new(OnceLock::new());
     let answered = task::spawn(task::timeout(
         E::TIME_LIMIT,
-        answer_caller::<E>(parts, request, Arc::clone(&known)),
+        answer_caller::<E>(parts, body, Arc::clone(&known)),
     ))
     .await;
     // Before the caller is known, a request that takes too long or panics is turned away like any unknown one.
@@ -194,9 +185,7 @@ async fn as_sent(parts: &Parts, body: Body) -> laravel::Result<Request> {
     request.load_input().await?;
 
     let mut read = request.into_http();
-    if let Some(content_type) = parts.headers.get(CONTENT_TYPE) {
-        read.headers_mut().insert(CONTENT_TYPE, content_type.clone());
-    }
+    read.headers_mut().clone_from(&parts.headers);
     Ok(Request::from_http(read))
 }
 
@@ -233,13 +222,24 @@ impl Known {
     }
 }
 
-/// The answer to a request at the entrance `E` from its check on: who calls, then what they asked. Once the caller is
+/// The answer to a request at the entrance `E` from its body on: who calls, then what they asked. Once the caller is
 /// known, in `known`, an error is answered as [`Known::late`] says, and reported; before, the request is turned away.
 async fn answer_caller<E: McpEntrance>(
     parts: Parts,
-    request: Request,
+    body: Body,
     known: Arc<OnceLock<Known>>,
 ) -> laravel::Result<Response> {
+    let request = match as_sent(&parts, body).await {
+        Ok(request) => request,
+        Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => return Err(error),
+        // A body that doesn't arrive whole reaches the check as none, which no signature covers.
+        Err(error) if error.status().is_client_error() => unread(&parts),
+        Err(error) => {
+            laravel::report(error);
+            return Ok(turned_away(&Value::Null, CALLER_REFUSED));
+        }
+    };
+
     let caller = match E::caller(&request).await {
         Ok(Some(caller)) => caller,
         Ok(None) => return Ok(turned_away(&Value::Null, CALLER_REFUSED)),

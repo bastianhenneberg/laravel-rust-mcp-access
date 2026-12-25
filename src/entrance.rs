@@ -134,11 +134,12 @@ pub trait McpEntrance: Send + Sync + 'static {
     /// agent without one: 50 a minute unless set, as at `/mcp`.
     const LIMIT: Limit = Limit::per_minute(50);
 
-    /// How long a request may take, the check included: 25 seconds unless set, less than the 30 seconds the framework
-    /// gives a request. A request past it gets `200`, a call of a tool its error asking to try again, any other request
-    /// a JSON-RPC error, and one whose caller isn't known yet `403`; what it was doing stops, so a tool's change in the
-    /// database rolls back. The route takes 5 seconds more than this from the application's
-    /// [`Timeout`](laravel::http::middleware::Timeout), whatever its own, so no `503` comes from there.
+    /// How long a request may take, the arrival of its body and the check included: 25 seconds unless set, less than
+    /// the 30 seconds the framework gives a request. A request past it gets `200`, a call of a tool its error asking to
+    /// try again, any other request a JSON-RPC error, and one whose caller isn't known yet, such as one whose body never
+    /// arrives, `403`; what it was doing stops, so a tool's change in the database rolls back. The route takes 5 seconds
+    /// more than this from the application's [`Timeout`](laravel::http::middleware::Timeout), whatever its own, so no
+    /// `503` comes from there.
     const TIME_LIMIT: Duration = Duration::from_secs(25);
 
     /// Its tools, in the order clients list them, read once when the application starts: only these, none of `/mcp`
