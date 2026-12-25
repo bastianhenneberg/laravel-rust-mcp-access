@@ -118,10 +118,14 @@ impl McpHolder for User {
     fn may_reach(&self, area: Area, reach: Reach<'_>) -> impl Future<Output = laravel::Result<bool>> + Send {
         let everyday = matches!(reach, Reach::Through(token) if token.name == "Everyday");
         let agent_kept_out = matches!(reach, Reach::Agent(_)) && self.name == "Shy";
-        std::future::ready(Ok(match area {
-            Area::Notes => !agent_kept_out,
-            Area::Admin => self.is_admin && !everyday,
-        }))
+        std::future::ready(match self.name.as_str() {
+            "Unsure" => Err(laravel::abort(401)),
+            "Busy" => Err(laravel::abort(429)),
+            _ => Ok(match area {
+                Area::Notes => !agent_kept_out,
+                Area::Admin => self.is_admin && !everyday,
+            }),
+        })
     }
 
     fn translate(&self, notice: Notice) -> String {

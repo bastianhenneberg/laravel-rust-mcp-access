@@ -20,7 +20,9 @@ use crate::tool::{Tool, Tools};
 /// as the [agent's](Agent). It never answers `401` and never sends `WWW-Authenticate`: an MCP client that gets either
 /// starts to sign in with OAuth, which such a caller can't. Nor does it answer a `429` or a `5xx`, on which such a
 /// client gives up the connection: a request over the entrance's [limit](Self::LIMIT), past its
-/// [time limit](Self::TIME_LIMIT) or that fails gets `200` with the tool's error or a JSON-RPC error.
+/// [time limit](Self::TIME_LIMIT) or that fails gets `200` with the tool's error or a JSON-RPC error, also when the
+/// failure is an error of the application's after the check, such as a `401` or `429` from
+/// [`may_reach`](crate::McpHolder::may_reach).
 ///
 /// Its checks come in this order, so that a request the application doesn't let in learns nothing but `403`:
 ///

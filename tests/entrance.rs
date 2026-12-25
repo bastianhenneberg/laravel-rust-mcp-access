@@ -519,6 +519,44 @@ async fn a_principal_or_session_too_long_for_the_log_is_kept_shortened(app: Appl
 }
 
 #[laravel::test(app = common::create)]
+async fn an_error_of_the_application_after_the_check_answers_in_the_protocols_words(
+    app: Application,
+) -> laravel::Result<()> {
+    for name in ["Unsure", "Busy"] {
+        User::named(name).await?;
+        let agent = format!("{name};job:42;support;rw");
+
+        agent_rpc(
+            &app,
+            &agent,
+            "tools/call",
+            json!({ "name": "notes_list", "arguments": {} }),
+        )
+        .await
+        .assert_ok()
+        .assert_header_missing("www-authenticate")
+        .assert_header_missing("retry-after")
+        .assert_json(json!({
+            "id": 7,
+            "result": {
+                "isError": true,
+                "content": [{ "type": "text", "text": "[mcp-access.failed] Something went wrong." }],
+            },
+        }));
+        agent_rpc(&app, &agent, "tools/list", json!({}))
+            .await
+            .assert_ok()
+            .assert_header_missing("www-authenticate")
+            .assert_json(json!({
+                "id": 7,
+                "error": { "code": -32000, "message": "[mcp-access.failed] Something went wrong." },
+            }));
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn the_limit_counts_each_session_apart_and_answers_with_200(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
 

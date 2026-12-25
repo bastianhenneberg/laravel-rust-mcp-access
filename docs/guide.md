@@ -793,7 +793,8 @@ gone while MCP is switched off. What differs:
   and the caller gets `200`: a call of a tool its error, `mcp-access.took_too_long` ("That took too long. Try again."),
   any other request a JSON-RPC error with code `-32000`. The route takes the limit and 5 seconds from its own
   `Timeout`, in place of the application's, so the framework's `503` doesn't come first. A request that fails after the
-  check, a tool's panic included, is reported and answered alike, as `mcp-access.failed`. A check that is still running
+  check, a tool's panic included, is reported and answered alike, as `mcp-access.failed`; so is an error of the
+  application's own after the check, such as `may_reach` or a tool's `is_switched_on` that aborts with `401` or `429`. A check that is still running
   at the limit turns the request away with `403`.
 - **Its own tools.** Only those of `tools()`, which may share types with `/mcp` but are listed apart; a tool of `/mcp` is
   unknown here, and one of the entrance unknown at `/mcp` unless it is there too. A tool still works only in an area the

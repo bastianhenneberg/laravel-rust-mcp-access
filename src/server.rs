@@ -254,7 +254,7 @@ async fn answer_caller<E: McpEntrance>(
     });
 
     match serve_caller::<E>(parts, &request, message, caller, known).await {
-        Err(error) if !error.status().is_client_error() => {
+        Err(error) => {
             laravel::report(error);
             Ok(known.late(&known.failed, None))
         }
@@ -271,7 +271,7 @@ async fn serve_caller<E: McpEntrance>(
     known: &Known,
 ) -> laravel::Result<Response> {
     if !feature::active(crate::endpoint).await? {
-        return Err(laravel::abort(404));
+        return Ok(laravel::abort(404).into_response());
     }
     let counted = agent.session().map_or_else(
         || Holder::of(&holder).map(|holder| holder.to_string()),
