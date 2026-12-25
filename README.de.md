@@ -26,7 +26,10 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und be
   [`laravel-rust-oauth`](https://crates.io/crates/laravel-rust-oauth) anmelden, statt ein Token zu kopieren.
 - **Eigene Eingänge für Aufrufer, die du selbst prüfst**, etwa die Agenten eines vertrauten Servers, die jede Anfrage
   signieren: ein eigener Endpunkt neben `/mcp`, mit eigenen Werkzeugen und eigener Bremse, der einen Client nie zur
-  Anmeldung über OAuth auffordert und protokolliert, für wen jeder Agent gehandelt hat.
+  Anmeldung über OAuth auffordert und protokolliert, für wen jeder Agent gehandelt hat. Ein Werkzeug fragt
+  `request.called_by()`, ob ein Token oder ein Agent aufgerufen hat, und der Compiler lässt es beides beantworten; Code,
+  der nur das Konto bekommt, etwa ein `may`, das Agenten die Sonderrechte eines Super-Admins vorenthält, fragt
+  `current_caller()`. Nicht `current_token()`: Ein Agent hat kein Token, er sieht also aus wie der Browser.
 - **Der Endpunkt prüft den Host**, so wird eine Seite einer anderen Website abgewiesen, die ihren Namen auf den Server
   zeigen lässt.
 - **Protokollversionen** 2026-07-28, 2025-11-25 und 2025-06-18, über Streamable HTTP ohne Sitzungen.

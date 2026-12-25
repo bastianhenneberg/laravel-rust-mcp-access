@@ -26,7 +26,8 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 - **Entrances for callers you check yourself**, such as the agents of a server you trust that sign each request: an
   endpoint of its own beside `/mcp`, with its own tools and limit, that never asks a client to sign in with OAuth and
   logs whom each agent acted for. A tool asks `request.called_by()` whether a token or an agent called, and the
-  compiler makes it answer both.
+  compiler makes it answer both; code that gets only the account, such as a `may` that keeps a super admin's powers
+  from agents, asks `current_caller()`. Not `current_token()`: an agent has no token, so it looks like the browser.
 - **The endpoint checks the host**, so a page on another site that points its name at the server is refused.
 - **Protocol versions** 2026-07-28, 2025-11-25 and 2025-06-18, over Streamable HTTP without sessions.
 - **Pages** for everyone's tokens, the log and the switches, for Inertia and React with the `ui` feature; without it,

@@ -819,6 +819,32 @@ gone while MCP is switched off. What differs:
 - **The agent in the log.** Every call that writes is logged as `Origin::Agent`, with whom the agent acted for and its
   session, the principal kept to its first 256 characters and the session to its first 255.
 
+## Who calls, for code that gets only the account
+
+An agent acts as the person its entrance names, with that person's checks. Code deep in a call that gets only the
+account, such as the `may` of another package's holder, learns who calls from [`current_caller`]:
+`Some(CurrentCaller::Token(token))` at `/mcp`, `Some(CurrentCaller::Agent(agent))` at an entrance, and `None` outside an
+MCP call, such as for a page in the browser. It is known from the moment the caller is, in the holder's `may_use_mcp`
+and `may_reach`, in the tools and all they call, also in a task spawned with `laravel::task::spawn`; not yet in the
+entrance's own `caller`, and not in a job a tool dispatches, also with `dispatch_sync`: check what the caller may do
+before dispatching it. Keep a person's powers from the agents that act as them by asking for the agent:
+
+```rust
+use laravel_rust_mcp_access::{CurrentCaller, current_caller};
+# struct User { is_super_admin: bool }
+
+impl User {
+    /// A super admin's powers, in the browser and through their tokens, but not for an agent acting as them.
+    async fn has_super_powers(&self) -> bool {
+        self.is_super_admin && !matches!(current_caller().await, Some(CurrentCaller::Agent(_)))
+    }
+}
+```
+
+Not by asking for the token: an agent calls without one, so `laravel_rust_api_tokens::current_token()` is `None` for
+it, as in the browser, and a check such as `current_token().await.is_none_or(..)`, which keeps the powers to the browser
+and to tokens that may have them, gives them to every agent that acts as a super admin.
+
 # Tools
 
 A tool implements `Tool<User>`: its name (`area_action`), its area, its `Effect`, a description in the user's language,
@@ -876,8 +902,9 @@ that doesn't exist. Your own tools are there by default.
 `call` also gets the request the call came in, as `McpRequest`, with who sent it: `called_by()` is
 `CalledBy::Token(&ApiToken)` for a client with its token at `/mcp` and `CalledBy::Agent(&Agent)` for an agent at one of
 the application's entrances. A tool that treats them differently `match`es on it, so the compiler asks it to answer
-both; `token()` and `agent()` give the one or `None`. Its `extract::<T>()` gives what a handler would get as a parameter
-of type `T`, such as `Passwords<User>` to send a link.
+both; `token()` and `agent()` give the one or `None`, and code the tool calls that gets no request asks
+[`current_caller`](#who-calls-for-code-that-gets-only-the-account). Its `extract::<T>()` gives what a handler would get
+as a parameter of type `T`, such as `Passwords<User>` to send a link.
 
 # The log
 

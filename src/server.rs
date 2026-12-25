@@ -36,7 +36,7 @@ use crate::oversight::Holder;
 use crate::resource::{self, AuthorizationServer, challenge, insufficient_scope};
 use crate::settings::{AreaState, McpSettings};
 use crate::token::{self, Client};
-use crate::tool::{McpRequest, Tool, ToolPanicked, Tools};
+use crate::tool::{self, CurrentCaller, McpRequest, Tool, ToolPanicked, Tools};
 
 /// How many requests a token holder may send to `/mcp`, as
 /// [`McpAccessServiceProvider::limit`](crate::McpAccessServiceProvider::limit) sets it.
@@ -86,6 +86,7 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
         Ok(Err(rejection)) => return Err(challenge::<U::Area>(rejection, &server, &base)),
         Err(error) => return over_a_limit(&error, &id).ok_or(error),
     };
+    tool::begin_call(CurrentCaller::Token(token.clone())).await;
     if !user.may_use_mcp().await? {
         return Err(challenge::<U::Area>(Rejection::Invalid, &server, &base));
     }
@@ -241,7 +242,10 @@ async fn answer_caller<E: McpEntrance>(
     };
 
     let caller = match E::caller(&request).await {
-        Ok(Some(caller)) => caller,
+        Ok(Some(caller)) => {
+            tool::begin_call(CurrentCaller::Agent(caller.agent.clone())).await;
+            caller
+        }
         Ok(None) => return Ok(turned_away(&Value::Null, CALLER_REFUSED)),
         Err(error) => {
             if error.status() != StatusCode::FORBIDDEN {

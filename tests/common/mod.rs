@@ -18,9 +18,9 @@ use std::collections::HashMap;
 use laravel::rate_limit::Limit;
 use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
 use laravel_rust_mcp_access::{
-    Access, Agent, Asking, Called, CalledBy, Caller, Described, Effect, Holder, HolderIds, McpAccessServiceProvider,
-    McpAdministration, McpArea, McpEntrance, McpHolder, McpRequest, NewToken, Notice, Reach, Revoked, SwitchedOn, Tool,
-    Visible, WRITE, issue, record_from_browser, schema,
+    Access, Agent, Asking, Called, CalledBy, Caller, CurrentCaller, Described, Effect, Holder, HolderIds,
+    McpAccessServiceProvider, McpAdministration, McpArea, McpEntrance, McpHolder, McpRequest, NewToken, Notice, Reach,
+    Revoked, SwitchedOn, Tool, Visible, WRITE, current_caller, issue, record_from_browser, schema,
 };
 use serde_json::{Map, Value};
 
@@ -113,19 +113,23 @@ impl McpHolder for User {
         std::future::ready(Ok(self.is_active))
     }
 
-    /// Administration for administrators only, and not through a token they named "Everyday"; the notes for everyone,
-    /// but not through an agent for Shy, who keeps agents out of them.
+    /// Administration for administrators only, and not through a token they named "Everyday" nor, for Wary, who asks
+    /// [`current_caller`] rather than the reach, through an agent; the notes for everyone, but not through an agent for
+    /// Shy, who keeps agents out of them.
     fn may_reach(&self, area: Area, reach: Reach<'_>) -> impl Future<Output = laravel::Result<bool>> + Send {
         let everyday = matches!(reach, Reach::Through(token) if token.name == "Everyday");
         let agent_kept_out = matches!(reach, Reach::Agent(_)) && self.name == "Shy";
-        std::future::ready(match self.name.as_str() {
-            "Unsure" => Err(laravel::abort(401)),
-            "Busy" => Err(laravel::abort(429)),
-            _ => Ok(match area {
-                Area::Notes => !agent_kept_out,
-                Area::Admin => self.is_admin && !everyday,
-            }),
-        })
+        async move {
+            let wary_of_agents = self.name == "Wary" && matches!(current_caller().await, Some(CurrentCaller::Agent(_)));
+            match self.name.as_str() {
+                "Unsure" => Err(laravel::abort(401)),
+                "Busy" => Err(laravel::abort(429)),
+                _ => Ok(match area {
+                    Area::Notes => !agent_kept_out,
+                    Area::Admin => self.is_admin && !everyday && !wary_of_agents,
+                }),
+            }
+        }
     }
 
     fn translate(&self, notice: Notice) -> String {

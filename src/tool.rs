@@ -1,7 +1,7 @@
 use std::fmt;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use laravel::axum::extract::FromRequestParts;
 use laravel::axum::http::request::Parts;
@@ -166,6 +166,64 @@ pub enum CalledBy<'a> {
     Token(&'a ApiToken),
     /// An agent through one of the application's entrances.
     Agent(&'a Agent),
+}
+
+/// Who is calling over MCP right now, as [`current_caller`] names it: a client with its token at `/mcp`, or an agent
+/// through one of the application's [entrances](crate::McpEntrance).
+///
+/// It is [`CalledBy`] for code that gets no [`McpRequest`], such as a holder's own check of what they may do, and owns
+/// what it names. Like [`CalledBy`], a new way in, a new variant, is a breaking change.
+#[derive(Clone, Debug)]
+pub enum CurrentCaller {
+    /// A client with this token, with the abilities its holder may still grant.
+    Token(ApiToken),
+    /// An agent through one of the application's entrances.
+    Agent(Agent),
+}
+
+/// Who is calling over MCP in the current request, for code deep in a call that gets only the account, such as the
+/// `may` of a package's holder; `None` outside an MCP call, such as for a page in the browser.
+///
+/// It is known from the moment the request's caller is: in the holder's [`may_use_mcp`](McpHolder::may_use_mcp) and
+/// [`may_reach`](McpHolder::may_reach), in the tools and all they call, also in a task spawned with
+/// `laravel::task::spawn`, until the answer. It is `None` before, in an entrance's
+/// [`caller`](crate::McpEntrance::caller) and the token's lookup, and in a job a tool dispatches, also with
+/// `dispatch_sync`, which runs in a context of its own: check what the caller may do before dispatching it.
+///
+/// Keep a person's powers from the agents that act as them by asking for the agent, such as a super admin's powers,
+/// which hold in the browser and for their tokens:
+///
+/// ```
+/// use laravel_rust_mcp_access::{CurrentCaller, current_caller};
+/// # struct User { is_super_admin: bool }
+///
+/// impl User {
+///     async fn has_super_powers(&self) -> bool {
+///         self.is_super_admin && !matches!(current_caller().await, Some(CurrentCaller::Agent(_)))
+///     }
+/// }
+/// ```
+///
+/// Not by asking for the token: an agent calls without one, so `laravel_rust_api_tokens::current_token()` is `None` for
+/// it, as in the browser, and `current_token().await.is_none_or(..)` gives the agent the super admin's powers.
+///
+/// # Panics
+///
+/// Outside the application, such as in a task spawned with `tokio::spawn`, as `laravel::once` does.
+pub async fn current_caller() -> Option<CurrentCaller> {
+    calling().await.get().cloned()
+}
+
+/// Names the caller of the current request for [`current_caller`], once it is known; the first one named stays.
+pub(crate) async fn begin_call(caller: CurrentCaller) {
+    calling().await.get_or_init(|| caller);
+}
+
+/// The caller of the current request, kept with the request alone, as every `once` value is: two requests at the same
+/// time keep theirs apart, and a request that panics or runs out of time leaves nothing behind for the next one.
+#[laravel::once]
+async fn calling() -> Arc<OnceLock<CurrentCaller>> {
+    Arc::default()
 }
 
 impl McpRequest {
