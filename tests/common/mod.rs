@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use laravel::rate_limit::Limit;
 use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
 use laravel_rust_mcp_access::{
-    Access, Agent, Asking, Called, Caller, Described, Effect, Holder, HolderIds, McpAccessServiceProvider,
+    Access, Agent, Asking, Called, CalledBy, Caller, Described, Effect, Holder, HolderIds, McpAccessServiceProvider,
     McpAdministration, McpArea, McpEntrance, McpHolder, McpRequest, NewToken, Notice, Reach, Revoked, SwitchedOn, Tool,
     Visible, WRITE, issue, record_from_browser, schema,
 };
@@ -630,7 +630,7 @@ impl Tool<User> for CountUsers {
     }
 }
 
-/// Answers with its request as `{:?}` shows it, such as in a log line.
+/// Answers with its request as `{:?}` shows it, such as in a log line, and whom it came from.
 pub struct ShowRequest;
 
 impl Tool<User> for ShowRequest {
@@ -655,7 +655,11 @@ impl Tool<User> for ShowRequest {
     }
 
     fn call<'a>(&'a self, _: &'a User, _: Value, request: &'a McpRequest) -> Called<'a> {
-        Box::pin(async move { Ok(json!({ "request": format!("{request:?}") })) })
+        let from = match request.called_by() {
+            CalledBy::Token(token) => format!("the token {}", token.name),
+            CalledBy::Agent(agent) => format!("an agent for {}", agent.principal()),
+        };
+        Box::pin(async move { Ok(json!({ "request": format!("{request:?}"), "from": from })) })
     }
 
     fn is_switched_on(&self) -> SwitchedOn<'_> {

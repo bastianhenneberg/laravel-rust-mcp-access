@@ -359,7 +359,8 @@ async fn a_tool_switched_off_by_its_package_is_not_there(app: Application) -> la
     feature::activate(common::request_shown).await?;
     rpc(&app, &token, "tools/call", json!({ "name": "admin_request_shown" }))
         .await
-        .assert_ok();
+        .assert_ok()
+        .assert_json(json!({ "result": { "structuredContent": { "from": "the token Laptop" } } }));
 
     Ok(())
 }

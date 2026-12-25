@@ -124,21 +124,35 @@ impl Effect {
 /// itself.
 pub struct McpRequest {
     parts: Parts,
-    by: CalledBy,
+    by: Sender,
     suggested: AtomicBool,
 }
 
-/// Who sent an MCP request.
-enum CalledBy {
+/// Who sent an MCP request, as the request keeps it.
+enum Sender {
     Token(ApiToken),
     Agent(Agent),
+}
+
+/// Who sent an MCP request, as [`McpRequest::called_by`] names it: a client with its token at `/mcp`, or an agent the
+/// application checked itself at one of its [entrances](crate::McpEntrance).
+///
+/// A tool that does something different for each `match`es on it, and the compiler asks it to answer every caller.
+/// So a new way in, a new variant, is a breaking change: each application decides for it before it builds again. It
+/// has no `can`: what an agent may do its [`Access`](crate::Access) says, not a token's abilities.
+#[derive(Clone, Copy, Debug)]
+pub enum CalledBy<'a> {
+    /// A client with this token, with the abilities its holder may still grant.
+    Token(&'a ApiToken),
+    /// An agent through one of the application's entrances.
+    Agent(&'a Agent),
 }
 
 impl McpRequest {
     pub(crate) const fn through_token(parts: Parts, token: ApiToken) -> Self {
         Self {
             parts,
-            by: CalledBy::Token(token),
+            by: Sender::Token(token),
             suggested: AtomicBool::new(false),
         }
     }
@@ -146,8 +160,28 @@ impl McpRequest {
     pub(crate) const fn from_agent(parts: Parts, agent: Agent) -> Self {
         Self {
             parts,
-            by: CalledBy::Agent(agent),
+            by: Sender::Agent(agent),
             suggested: AtomicBool::new(false),
+        }
+    }
+
+    /// Who sent the call: a client with its token, or an agent through one of the application's
+    /// [entrances](crate::McpEntrance).
+    ///
+    /// ```
+    /// # use laravel_rust_mcp_access::{CalledBy, McpRequest};
+    /// fn on_behalf_of(request: &McpRequest) -> String {
+    ///     match request.called_by() {
+    ///         CalledBy::Token(token) => format!("token {}", token.name),
+    ///         CalledBy::Agent(agent) => format!("agent for {}", agent.principal()),
+    ///     }
+    /// }
+    /// ```
+    #[must_use]
+    pub const fn called_by(&self) -> CalledBy<'_> {
+        match &self.by {
+            Sender::Token(token) => CalledBy::Token(token),
+            Sender::Agent(agent) => CalledBy::Agent(agent),
         }
     }
 
@@ -155,7 +189,7 @@ impl McpRequest {
     /// application's [entrances](crate::McpEntrance).
     #[must_use]
     pub const fn token(&self) -> Option<&ApiToken> {
-        match &self.by {
+        match self.called_by() {
             CalledBy::Token(token) => Some(token),
             CalledBy::Agent(_) => None,
         }
@@ -165,7 +199,7 @@ impl McpRequest {
     /// with a token.
     #[must_use]
     pub const fn agent(&self) -> Option<&Agent> {
-        match &self.by {
+        match self.called_by() {
             CalledBy::Token(_) => None,
             CalledBy::Agent(agent) => Some(agent),
         }
@@ -214,8 +248,8 @@ impl fmt::Debug for McpRequest {
             .field("method", &self.parts.method)
             .field("path", &self.parts.uri.path());
         match &self.by {
-            CalledBy::Token(token) => debug.field("token", &token.id),
-            CalledBy::Agent(agent) => debug.field("agent", agent),
+            Sender::Token(token) => debug.field("token", &token.id),
+            Sender::Agent(agent) => debug.field("agent", agent),
         };
         debug.finish_non_exhaustive()
     }
@@ -342,7 +376,7 @@ pub fn schema<T: JsonSchema>() -> Map<String, Value> {
 mod tests {
     use laravel::axum::http::Request;
 
-    use super::{Effect, McpRequest};
+    use super::{CalledBy, Effect, McpRequest};
     use crate::audit::Outcome;
     use crate::entrance::Agent;
 
@@ -362,6 +396,7 @@ mod tests {
         );
         assert!(!shown.contains("secret"), "{shown}");
         assert!(request.token().is_none());
+        assert!(matches!(request.called_by(), CalledBy::Agent(agent) if agent.principal() == "job:42"));
         assert_eq!(request.outcome_when_done(), Outcome::Done);
         request.mark_as_suggested();
         assert_eq!(request.outcome_when_done(), Outcome::Suggested);

@@ -75,7 +75,7 @@ pub use switch::endpoint;
 pub use token::{
     CONNECTED_WITHIN_MINUTES, ListedToken, NewToken, access_of, is_connected, issue, last_clients_of, reaches,
 };
-pub use tool::{Called, Effect, McpRequest, SwitchedOn, Tool, Tools, arguments, schema};
+pub use tool::{Called, CalledBy, Effect, McpRequest, SwitchedOn, Tool, Tools, arguments, schema};
 #[cfg(feature = "ui")]
 pub use ui::assert_ui_current;
 

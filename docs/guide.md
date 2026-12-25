@@ -865,8 +865,11 @@ A tool another package brings, such as an audit log's, is there only while that 
 `is_switched_on` says so, and while it says no the tool is missing from `tools/list` and a call answers as for a tool
 that doesn't exist. Your own tools are there by default.
 
-`call` also gets the request the call came in, as `McpRequest`, with the API token it came with (`token()`). Its
-`extract::<T>()` gives what a handler would get as a parameter of type `T`, such as `Passwords<User>` to send a link.
+`call` also gets the request the call came in, as `McpRequest`, with who sent it: `called_by()` is
+`CalledBy::Token(&ApiToken)` for a client with its token at `/mcp` and `CalledBy::Agent(&Agent)` for an agent at one of
+the application's entrances. A tool that treats them differently `match`es on it, so the compiler asks it to answer
+both; `token()` and `agent()` give the one or `None`. Its `extract::<T>()` gives what a handler would get as a parameter
+of type `T`, such as `Passwords<User>` to send a link.
 
 # The log
 
