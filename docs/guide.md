@@ -1252,7 +1252,8 @@ After `cargo update`, run `laravel mcp-access:ui` with `ui`, so the pages in `re
 - **No sessions, no notifications.** The endpoint answers each request on its own; it sends nothing unasked.
 - **Clients from mid-2025 on.** Protocol version 2025-03-26 isn't offered: a client that speaks only that one, such as
   one built on the TypeScript SDK before 1.13, gets 2025-11-25 back from `initialize` and stops there with its own
-  message. A request after `initialize` without `MCP-Protocol-Version` gets `400` with `-32020`.
+  message. A request after `initialize` without `MCP-Protocol-Version`, for which the specification has a server assume
+  2025-03-26, is answered in 2025-06-18, the oldest version the server speaks.
 - **The switch holds `true` or `false`.** The framework counts any other value stored for `mcp-access` in the `features`
   table as on, and replaces one that isn't JSON with the default, on. Change the switch only through the package or
   `laravel::feature`, never by hand in the table.

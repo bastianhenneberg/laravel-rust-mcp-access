@@ -582,7 +582,7 @@ async fn older_versions_name_their_version_in_a_header_after_initialize_or_speak
         request.json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
     };
 
-    // The specification has a server assume a version when the header is missing; this one keeps no session.
+    // The specification has a server assume 2025-03-26 without the header; this one takes the oldest it speaks.
     ping(None).await.assert_ok().assert_json(json!({ "result": {} }));
     ping(Some("1999-01-01")).await.assert_status(400).assert_json(json!({
         "error": { "code": -32022, "data": { "requested": "1999-01-01" } },

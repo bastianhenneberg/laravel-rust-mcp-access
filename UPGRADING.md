@@ -19,7 +19,8 @@ laravel-rust-audit's, needs its version for 0.14.
    that names every one gets an arm for them.
 4. The label of `WRITE` is "Change things through MCP". Replace a translation under `mcp-access.tokens.write` by one
    under the English text; German comes with the package.
-5. A client that leaves out `MCP-Protocol-Version` after `initialize` is answered in 2025-06-18, no longer with `400`.
+5. A client that leaves out `MCP-Protocol-Version` after `initialize` is answered in 2025-06-18, the oldest version the
+   server speaks, no longer with `400`.
 6. Translate `mcp-access.actions.outcomes.suggested`, `mcp-access.actions.via_agent`, `mcp-access.actions.via_agent_in`
    and `mcp-access.actions.agent` where your application words the pages itself, and `mcp-access.took_too_long` ("That
    took too long. Try again.") where `McpHolder::translate` translates the `Notice`s: `Notice::ALL` has it. The log's

@@ -75,8 +75,9 @@ When skills disagree, the Laravel for Rust skills win for anything the framework
   version it speaks, and each is a test in `tests/protocol.rs`: Origin checked before the token; for 2026-07-28 the
   `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers present once and equal to the body (`-32020`), the
   version and `clientCapabilities` in `_meta` (`-32602`), `ttlMs`/`cacheScope` on `tools/list`, `resultType` on
-  every result; for older versions the version header after `initialize`; an unknown version `-32022` with
-  `supported` and `requested`; a body that isn't JSON `-32700`. A new protocol version starts with its changelog.
+  every result; for older versions the version header after `initialize`, one without it answered in the oldest
+  version the server speaks; an unknown version `-32022` with `supported` and `requested`; a body that isn't JSON
+  `-32700`. A new protocol version starts with its changelog.
 - Semver: anything public (types, functions, routes, page props, component names, translation keys, the shadcn/ui
   components the pages need) changes only in a new minor version while the crate is 0.x, with a `CHANGELOG.md` entry
   that says what an application does about it.

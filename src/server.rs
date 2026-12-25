@@ -814,7 +814,7 @@ fn same_origin(headers: &HeaderMap, own: &str) -> bool {
 
 /// Whether the request speaks a version that carries its version in every request, checked as its version asks: since
 /// 2026-07-28 the headers must say what the body says and `_meta` must name the client's capabilities; before, a
-/// request after `initialize` names its version in a header.
+/// request after `initialize` names its version in a header, or else speaks the oldest version the server speaks.
 fn is_stateless(request: &Request, method: &str, params: &Value) -> Result<bool, ErrorData> {
     let header = sole_header(request.headers(), "mcp-protocol-version")?;
     let Some(asked) = meta(params, VERSION_META) else {
@@ -824,9 +824,9 @@ fn is_stateless(request: &Request, method: &str, params: &Value) -> Result<bool,
                 Err(missing_meta(VERSION_META))
             }
             Some(header) => Err(unsupported_version(header)),
-            // A client that leaves the header out after `initialize` speaks the oldest version the server knows: the
-            // specification of 2025-06-18 has a server assume 2025-03-26 then, which this one doesn't speak, and it
-            // keeps no session to know the one agreed on.
+            // A client that leaves the header out after `initialize` is answered in the oldest version the server
+            // speaks: the specification has a server assume 2025-03-26 then, which this one doesn't speak, and it keeps
+            // no session to know the one agreed on.
             None => Ok(false),
         };
     };

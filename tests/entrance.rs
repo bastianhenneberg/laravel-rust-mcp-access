@@ -683,7 +683,7 @@ async fn the_entrance_takes_no_other_method_and_answers_only_its_hosts(app: Appl
         ))
         .await
         .assert_status(413);
-    // A client of 2025-06-18 that leaves its version out after `initialize` is answered in that version.
+    // A client that leaves its version out after `initialize` is answered in the oldest version the server speaks.
     app.post("/agents/mcp")
         .header("x-agent", ADA)
         .json(json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/list" }))
