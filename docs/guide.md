@@ -791,11 +791,14 @@ gone while MCP is switched off. What differs:
 - **No `429` and no `5xx`.** Such a client gives up the connection on either. Past the entrance's `TIME_LIMIT`, 25
   seconds unless it says otherwise, what the request was doing stops, so a tool's change in the database rolls back,
   and the caller gets `200`: a call of a tool its error, `mcp-access.took_too_long` ("That took too long. Try again."),
-  any other request a JSON-RPC error with code `-32000`. The route takes the limit and 5 seconds from its own
-  `Timeout`, in place of the application's, so the framework's `503` doesn't come first. A request that fails after the
-  check, a tool's panic included, is reported and answered alike, as `mcp-access.failed`; so is an error of the
-  application's own after the check, such as `may_reach` or a tool's `is_switched_on` that aborts with `401` or `429`. A check that is still running
-  at the limit turns the request away with `403`.
+  any other request a JSON-RPC error with code `-32000`. Only when the limit ends a call in the short moment after its
+  transaction committed is the change there and logged although the client reads that it took too long: a tool an
+  agent may call again is best idempotent, or the agent looks whether it is done before it tries again. The route
+  takes the limit and 5 seconds from its own `Timeout`, in place of the application's, so the framework's `503`
+  doesn't come first. A request that fails after the check is reported and answered alike, as `mcp-access.failed`: a
+  tool's panic, which leaves a call that writes in the log as failed, and an error of the application's own, such as
+  `may_reach` or a tool's `is_switched_on` that aborts with `401` or `429`. A check that is still running at the limit
+  turns the request away with `403`.
 - **Its own tools.** Only those of `tools()`, which may share types with `/mcp` but are listed apart; a tool of `/mcp` is
   unknown here, and one of the entrance unknown at `/mcp` unless it is there too. A tool still works only in an area the
   holder reaches through the agent, `may_reach(area, Reach::Agent(agent))`, and only reads where the area or the caller

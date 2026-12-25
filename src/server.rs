@@ -1,4 +1,7 @@
+use std::panic::{self, AssertUnwindSafe};
+use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use base64::Engine;
@@ -33,7 +36,7 @@ use crate::oversight::Holder;
 use crate::resource::{self, AuthorizationServer, challenge, insufficient_scope};
 use crate::settings::{AreaState, McpSettings};
 use crate::token::{self, Client};
-use crate::tool::{McpRequest, Tool, Tools};
+use crate::tool::{McpRequest, Tool, ToolPanicked, Tools};
 
 /// How many requests a token holder may send to `/mcp`, as [`McpAccessServiceProvider::limit`](crate::McpAccessServiceProvider::limit) sets it.
 #[derive(Clone, Copy, Debug)]
@@ -561,7 +564,7 @@ impl<U: McpHolder + 'static> Session<'_, U> {
         }
 
         if !tool.effect().writes() {
-            let done = tool.call(&self.user, arguments, &self.request).await;
+            let done = unless_it_panics(name, tool.call(&self.user, arguments, &self.request)).await;
             if let Ok(value) = &done
                 && let bytes = json_length(value)
                 && bytes > LARGEST_ANSWER
@@ -584,7 +587,7 @@ impl<U: McpHolder + 'static> Session<'_, U> {
         let done = loop {
             self.request.forget_suggested();
             let done = db::transaction(async |_| {
-                let value = tool.call(&self.user, arguments.clone(), &self.request).await?;
+                let value = unless_it_panics(name, tool.call(&self.user, arguments.clone(), &self.request)).await?;
                 audit::record(
                     &self.user,
                     &self.request,
@@ -1056,6 +1059,44 @@ fn unsupported_version(requested: &str) -> ErrorData {
 fn internal(error: laravel::Error) -> ErrorData {
     laravel::report(error);
     ErrorData::internal_error("Internal error", None)
+}
+
+/// The call of the tool `tool`, with a panic in it as its error, [`ToolPanicked`]: the call's transaction rolls back,
+/// and the failure is reported, logged and answered as any other, so the log has no gap.
+async fn unless_it_panics(tool: &str, call: impl Future<Output = laravel::Result<Value>>) -> laravel::Result<Value> {
+    Unwinding {
+        tool,
+        call: Box::pin(call),
+    }
+    .await
+}
+
+/// A future that ends with an error where the call it runs panics.
+struct Unwinding<'a, F> {
+    tool: &'a str,
+    call: Pin<Box<F>>,
+}
+
+impl<F: Future<Output = laravel::Result<Value>>> Future for Unwinding<'_, F> {
+    type Output = laravel::Result<Value>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let call = self.call.as_mut();
+        panic::catch_unwind(AssertUnwindSafe(|| call.poll(cx))).unwrap_or_else(|panicked| {
+            let message = panicked
+                .downcast_ref::<&str>()
+                .map(|message| (*message).to_owned())
+                .or_else(|| panicked.downcast_ref::<String>().cloned())
+                .unwrap_or_default();
+            Poll::Ready(Err(laravel::Error::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                ToolPanicked {
+                    tool: self.tool.to_owned(),
+                    message,
+                },
+            )))
+        })
+    }
 }
 
 fn to_value(value: &impl serde::Serialize) -> Value {

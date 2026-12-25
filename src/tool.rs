@@ -128,6 +128,26 @@ pub struct McpRequest {
     suggested: AtomicBool,
 }
 
+/// What is reported when an MCP tool panics.
+///
+/// The call fails as a tool's error does: its change rolls back, and a call that writes is logged as failed. A reporter
+/// that tells tools' panics apart looks for it.
+#[derive(Debug)]
+pub struct ToolPanicked {
+    /// The tool's name, such as `notes_add`.
+    pub tool: String,
+    /// What it panicked with, if it was text.
+    pub message: String,
+}
+
+impl fmt::Display for ToolPanicked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the MCP tool `{}` panicked: {}", self.tool, self.message)
+    }
+}
+
+impl std::error::Error for ToolPanicked {}
+
 /// Who sent an MCP request, as the request keeps it.
 enum Sender {
     Token(ApiToken),

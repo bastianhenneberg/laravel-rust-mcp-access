@@ -548,7 +548,10 @@ async fn the_log_lists_what_tokens_changed_with_its_filters(app: Application) ->
         .assert_json_path("holders", json!([{ "id": format!("user:{}", ada.id), "name": "Ada" }]))
         .assert_json_path("tokens", json!([{ "id": ada_token, "name": "Laptop" }]))
         // The tools that write, the entrances' among them.
-        .assert_json_path("tools", json!(["notes_add", "notes_suggest", "notes_add_slowly"]))
+        .assert_json_path(
+            "tools",
+            json!(["notes_add", "notes_suggest", "notes_add_slowly", "notes_add_then_panic"]),
+        )
         .assert_json_path("outcomes", json!(["done", "suggested", "invalid", "denied", "failed"]));
 
     Ok(())

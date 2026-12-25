@@ -9,7 +9,7 @@ use laravel::feature;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel_rust_mcp_access::{Access, AreaState, McpAction, McpSettings, Origin, Outcome};
+use laravel_rust_mcp_access::{Access, AreaState, McpAction, McpSettings, Origin, Outcome, ToolPanicked};
 use serde_json::Value;
 
 /// A request of an agent of `name`, as `user;principal;session;access` names it, as a client of 2025-06-18 sends it
@@ -230,6 +230,36 @@ async fn the_applications_own_time_limit_gives_way_to_the_entrances(app: Applica
     .await
     .assert_ok()
     .assert_json(json!({ "result": { "isError": true } }));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_writing_call_that_panics_changes_nothing_and_is_logged_as_failed(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    hasty_rpc(
+        &app,
+        "tools/call",
+        json!({ "name": "notes_add_then_panic", "arguments": { "body": "Milk" } }),
+    )
+    .await
+    .assert_ok()
+    .assert_reported::<ToolPanicked>()
+    .assert_json(json!({
+        "id": 9,
+        "result": {
+            "isError": true,
+            "content": [{ "type": "text", "text": "[mcp-access.failed] Something went wrong." }],
+        },
+    }));
+
+    assert_eq!(Note::query().count().await?, 0);
+    let logged = McpAction::query().get().await?;
+    assert_eq!(logged.len(), 1, "the log has no gap");
+    assert_eq!(logged[0].tool, "notes_add_then_panic");
+    assert_eq!(logged[0].outcome, Outcome::Failed);
+    assert!(matches!(logged[0].origin(), Origin::Agent { principal, .. } if principal == "job:42"));
 
     Ok(())
 }

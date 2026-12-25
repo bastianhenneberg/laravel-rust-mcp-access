@@ -524,7 +524,12 @@ impl McpEntrance for Hasty {
     const TIME_LIMIT: std::time::Duration = std::time::Duration::from_millis(300);
 
     fn tools() -> Vec<Arc<dyn Tool<User>>> {
-        vec![Arc::new(ListNotes), Arc::new(AddSlowly), Arc::new(Panics)]
+        vec![
+            Arc::new(ListNotes),
+            Arc::new(AddSlowly),
+            Arc::new(Panics),
+            Arc::new(AddThenPanic),
+        ]
     }
 
     async fn caller(request: &Request) -> laravel::Result<Option<Caller<User>>> {
@@ -573,6 +578,43 @@ impl Tool<User> for AddSlowly {
             laravel::task::sleep(2.seconds()).await;
 
             Ok(json!({ "added": note.id }))
+        })
+    }
+}
+
+/// Adds a note and then panics, as a tool with a bug does after it has written.
+pub struct AddThenPanic;
+
+impl Tool<User> for AddThenPanic {
+    fn name(&self) -> &'static str {
+        "notes_add_then_panic"
+    }
+
+    fn area(&self) -> Area {
+        Area::Notes
+    }
+
+    fn effect(&self) -> Effect {
+        Effect::Creates
+    }
+
+    fn description(&self, _: &User) -> String {
+        "Adds a note, then breaks.".to_owned()
+    }
+
+    fn input_schema(&self) -> Map<String, Value> {
+        schema::<NewNote>()
+    }
+
+    fn call<'a>(&'a self, user: &'a User, arguments: Value, _: &'a McpRequest) -> Called<'a> {
+        Box::pin(async move {
+            let new: NewNote = laravel_rust_mcp_access::arguments(arguments).await?;
+            create!(Note {
+                user_id: user.id,
+                body: new.body
+            })
+            .await?;
+            panic!("the tool broke after writing")
         })
     }
 }
