@@ -3,6 +3,30 @@
 Each step raises this package by one minor version; going further, take them one after another. The
 [CHANGELOG](CHANGELOG.md) lists every change.
 
+## From 0.13 to 0.14
+
+Raise this dependency to `0.14` and run `laravel migrate`: a migration adds the agent's columns to `mcp_actions`. With
+`ui`, run `laravel mcp-access:ui`, then `laravel wayfinder:generate`. A package whose tools read the token, such as
+laravel-rust-audit's, needs its version for 0.14.
+
+1. `McpRequest::token` returns `Option<&ApiToken>`, `None` for a call through an entrance. A tool that asked the token
+   for more, such as `request.token().can(ability)`, decides what an agent may: `request.token().is_some_and(|token|
+   token.can(ability))` keeps an agent out. A tool that does something for each `match`es on `request.called_by()`:
+   `CalledBy::Token(token)` or `CalledBy::Agent(agent)`. `CalledBy` is exhaustive on purpose: a new way in comes as
+   a major version, and the compiler then asks every such `match` to decide for it.
+2. `Reach` has a variant `Reach::Agent(&Agent)`. Answer it in `may_reach`: `false` keeps agents out of an area.
+3. `Origin` has a variant `Origin::Agent { principal, session }`, and `Outcome` one `Outcome::Suggested`. A `match`
+   that names every one gets an arm for them.
+4. The label of `WRITE` is "Change things through MCP". Replace a translation under `mcp-access.tokens.write` by one
+   under the English text; German comes with the package.
+5. A client that leaves out `MCP-Protocol-Version` after `initialize` is answered in 2025-06-18, no longer with `400`.
+6. Translate `mcp-access.actions.outcomes.suggested`, `mcp-access.actions.via_agent`, `mcp-access.actions.via_agent_in`
+   and `mcp-access.actions.agent` where your application words the pages itself, and `mcp-access.took_too_long` ("That
+   took too long. Try again.") where `McpHolder::translate` translates the `Notice`s: `Notice::ALL` has it. The log's
+   column `mcp-access.actions.columns.token` is now `mcp-access.actions.columns.through` ("Through"), and
+   `mcp-access.overview.actions_hint` and `mcp-access.actions.description` name agents beside tokens: a wording of your
+   own under these keys changes alike.
+
 ## From 0.12 to 0.13
 
 Raise this dependency to `0.13` together with laravel-rust-api-tokens `0.9` (see its CHANGELOG), and laravel-rust-oauth

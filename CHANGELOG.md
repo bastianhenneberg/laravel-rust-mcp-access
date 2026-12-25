@@ -4,6 +4,58 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.14.0 – 2026-12-25
+
+An application opens entrances of its own beside `/mcp`, for callers it checks itself, such as the agents of a server it
+trusts, and sets how many requests a token makes.
+
+### Upgrading
+
+See [UPGRADING.md](UPGRADING.md): `McpRequest::token` may be none, `Reach` and `Origin` have a new variant, and a
+migration adds the agent's columns to the log.
+
+### Added
+
+- `McpEntrance`, `Caller`, `Agent`, `entrance_routes` and `McpAccessServiceProvider::entrance`: an MCP endpoint of the
+  application's own, such as `POST /agents/mcp`, for callers it checks itself on the request as it came, its body
+  untouched, before anything reads it: whomever the check doesn't let in, or can't check, gets only `403`, whatever the
+  body holds, also while MCP is switched off. It has its own tools, never answers `401` nor sends `WWW-Authenticate`,
+  counts its own limit per session of a holder, and answers the tool the caller may not use now in the words of
+  `McpEntrance::closed` as the tool's error instead of "Unknown tool". It answers no `429` and no `5xx`: a request over
+  its limit, past its `TIME_LIMIT` (25 seconds unless set, the application's `Timeout` giving way to it) or that fails,
+  a panic included, gets `200` with the tool's error or a JSON-RPC error.
+- `Notice::TookTooLong` (`mcp-access.took_too_long`): what a request past an entrance's time limit reads.
+- `Reach::Agent`: `may_reach` is asked for an agent at an entrance.
+- `Origin::Agent` and the columns `agent_principal` and `agent_session` of `mcp_actions`: the log keeps whom an agent
+  acted for and in which session, the principal to its first 256 characters, the session to its first 255. The pages
+  and `mcp-access:log` show it in place of the token.
+- `Outcome::Suggested` and `McpRequest::mark_as_suggested`: a tool that stores a suggestion for a person to confirm is
+  logged as suggested, not done (`mcp-access.actions.outcomes.suggested`).
+- `ToolPanicked`: what is reported when a tool panics.
+- `McpRequest::called_by` and `CalledBy`: whether a token or an agent sent the call, as an enum a tool `match`es on,
+  so the compiler asks it to answer both; `McpRequest::agent` gives the agent or none.
+- `McpAccessServiceProvider::limit`: how many requests a token's holder makes at `/mcp`, 50 a minute as before unless
+  set.
+
+### Changed
+
+- A request after `initialize` without `MCP-Protocol-Version` is answered in 2025-06-18 instead of with `400`: the
+  specification has a server assume 2025-03-26 then, which this one doesn't speak, so it takes the oldest it does.
+- A tool that panics, at `/mcp` too, fails as a tool that returns an error does: its change rolls back, the client reads
+  `mcp-access.failed`, the panic is reported and a call that writes is logged as failed, instead of a `500` and no
+  entry in the log.
+- The label of `WRITE` is its English text, "Change things through MCP", translated in `lang/de.json`, instead of the
+  key `mcp-access.tokens.write`, as with laravel-rust-localization 0.9 every text is its own key.
+- `McpRequest::token` returns `Option<&ApiToken>`: a call through an entrance comes with no token.
+- The log's column "Token" is "Through" (`mcp-access.actions.columns.through`), as it names an agent too, and the
+  pages say what tokens and agents changed. On a narrow screen, where that column is hidden, a badge "Agent" beside the
+  tool shows that an agent acted.
+
+### Fixed
+
+- The tests that send a hundred requests at once give them two minutes instead of the framework's 30 seconds: on a
+  machine under heavy load, waiting for the test's one database connection took longer.
+
 ## 0.13.0 – 2026-12-24
 
 A revocation and the application's log entry of it are stored together, and a tool that can't do what is asked tells its
