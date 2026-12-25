@@ -38,7 +38,8 @@ use crate::settings::{AreaState, McpSettings};
 use crate::token::{self, Client};
 use crate::tool::{McpRequest, Tool, ToolPanicked, Tools};
 
-/// How many requests a token holder may send to `/mcp`, as [`McpAccessServiceProvider::limit`](crate::McpAccessServiceProvider::limit) sets it.
+/// How many requests a token holder may send to `/mcp`, as
+/// [`McpAccessServiceProvider::limit`](crate::McpAccessServiceProvider::limit) sets it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TokenLimit(pub(crate) Limit);
 

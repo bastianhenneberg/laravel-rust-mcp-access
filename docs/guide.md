@@ -213,8 +213,8 @@ Likewise `mcp:write`: a holder whose `may_grant` refuses it issues only tokens t
 such as the consent page of an authorization server, offers only the areas the holder reaches.
 
 `Reach` tells `may_reach` how it is asked: `Reach::Granting` to give the area, on the token form, a consent page and the
-pages that list the areas, `Reach::Through(token)` for a request that came with that token, and `Reach::Agent(agent)` for
-a call through one of the application's [entrances](#entrances-for-callers-you-check-yourself). An application that
+pages that list the areas, `Reach::Through(token)` for a request that came with that token, and `Reach::Agent(agent)`
+for a call through one of the application's [entrances](#entrances-for-callers-you-check-yourself). An application that
 holds some tokens to less than their holder answers by the token, such as a token made before its holder became an
 administrator, which keeps out of the administration:
 
@@ -799,19 +799,19 @@ gone while MCP is switched off. What differs:
   tool's panic, which leaves a call that writes in the log as failed, and an error of the application's own, such as
   `may_reach` or a tool's `is_switched_on` that aborts with `401` or `429`. A check that is still running at the limit
   turns the request away with `403`.
-- **Its own tools.** Only those of `tools()`, which may share types with `/mcp` but are listed apart; a tool of `/mcp` is
-  unknown here, and one of the entrance unknown at `/mcp` unless it is there too. A tool still works only in an area the
-  holder reaches through the agent, `may_reach(area, Reach::Agent(agent))`, and only reads where the area or the caller
-  only reads. `may_use_mcp` isn't asked: whether the holder may call at all is for `caller` to answer.
-- **Closed, with a reason.** A tool of the entrance the caller may not use now is missing from the list, and a call of it
-  answers with `closed(holder, area)` as the tool's error (`isError`), such as where to switch the area on; without it,
-  as for a tool that isn't there.
-- **Its own limit.** Each entrance counts apart from `/mcp` and the others, per session of a holder (two holders' sessions of the same name count apart) or, without one,
-  per holder: `LIMIT`, 50 a minute unless the entrance says otherwise. It counts only the session `caller` names with
-  `Agent::in_session`, never the `Mcp-Session-Id` a client sends, which the client chooses itself: name one the check
-  vouches for, such as one the caller's signature covers. Over it, the answer is `200`, as such a client gives
-  up the connection on a `429`: a call of a tool gets the tool's error, any other request a JSON-RPC error, both saying
-  how many seconds to wait in `retryAfter`.
+- **Its own tools.** Only those of `tools()`, which may share types with `/mcp` but are listed apart; a tool of `/mcp`
+  is unknown here, and one of the entrance unknown at `/mcp` unless it is there too. A tool still works only in an area
+  the holder reaches through the agent, `may_reach(area, Reach::Agent(agent))`, and only reads where the area or the
+  caller only reads. `may_use_mcp` isn't asked: whether the holder may call at all is for `caller` to answer.
+- **Closed, with a reason.** A tool of the entrance the caller may not use now is missing from the list, and a call of
+  it answers with `closed(holder, area)` as the tool's error (`isError`), such as where to switch the area on; without
+  it, as for a tool that isn't there.
+- **Its own limit.** Each entrance counts apart from `/mcp` and the others, per session of a holder (two holders'
+  sessions of the same name count apart) or, without one, per holder: `LIMIT`, 50 a minute unless the entrance says
+  otherwise. It counts only the session `caller` names with `Agent::in_session`, never the `Mcp-Session-Id` a client
+  sends, which the client chooses itself: name one the check vouches for, such as one the caller's signature covers.
+  Over it, the answer is `200`, as such a client gives up the connection on a `429`: a call of a tool gets the tool's
+  error, any other request a JSON-RPC error, both saying how many seconds to wait in `retryAfter`.
 - **The agent in the log.** Every call that writes is logged as `Origin::Agent`, with whom the agent acted for and its
   session, the principal kept to its first 256 characters and the session to its first 255.
 

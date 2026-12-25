@@ -112,7 +112,8 @@ pub enum Outcome {
     Denied,
     /// Something went wrong.
     Failed,
-    /// It stored a suggestion for a person to confirm instead, as the tool [said](crate::McpRequest::mark_as_suggested).
+    /// It stored a suggestion for a person to confirm instead, as the tool
+    /// [said](crate::McpRequest::mark_as_suggested).
     Suggested,
 }
 
