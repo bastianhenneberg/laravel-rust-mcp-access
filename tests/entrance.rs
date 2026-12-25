@@ -1,0 +1,420 @@
+//! An entrance of the application's own, `/agents/mcp`, for callers it checks itself: its own tools, never `401`, its
+//! own limit, and the log naming the agent.
+
+mod common;
+
+use common::{Area, Note, User};
+use laravel::db::{self, Driver};
+use laravel::feature;
+use laravel::model::update;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use laravel_rust_mcp_access::{Access, AreaState, McpAction, McpSettings, Origin, Outcome};
+use serde_json::Value;
+
+/// A request of an agent of `name`, as `user;principal;session;access` names it, as a client of 2025-06-18 sends it
+/// after `initialize`.
+async fn agent_rpc(app: &Application, agent: &str, method: &str, params: Value) -> TestResponse {
+    app.post("/agents/mcp")
+        .header("x-agent", agent)
+        .header("mcp-protocol-version", "2025-06-18")
+        .json(json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params }))
+        .await
+}
+
+async fn agent_call(app: &Application, agent: &str, tool: &str, arguments: Value) -> Value {
+    let response = agent_rpc(
+        app,
+        agent,
+        "tools/call",
+        json!({ "name": tool, "arguments": arguments }),
+    )
+    .await;
+    response.assert_ok();
+    response.json()
+}
+
+fn names(response: &TestResponse) -> Vec<String> {
+    response.json()["result"]["tools"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|tool| tool["name"].as_str().map(str::to_owned))
+        .collect()
+}
+
+const ADA: &str = "Ada;job:42;support;rw";
+
+#[laravel::test(app = common::create)]
+async fn a_caller_the_check_turns_away_gets_403_and_never_a_challenge(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let initialize = json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "relay", "version": "1" } });
+
+    for agent in [None, Some("Nobody;job:42;;rw"), Some("Ada;job:42")] {
+        let mut request = app.post("/agents/mcp");
+        if let Some(agent) = agent {
+            request = request.header("x-agent", agent);
+        }
+        request
+            .json(json!({ "jsonrpc": "2.0", "id": 7, "method": "initialize", "params": initialize }))
+            .await
+            .assert_forbidden()
+            .assert_header_missing("www-authenticate")
+            .assert_json(json!({ "jsonrpc": "2.0", "id": 7, "error": { "code": -32000 } }));
+    }
+    // The same request at `/mcp`, without a token, is asked to sign in: the entrance is what keeps the challenge out.
+    app.post("/mcp")
+        .json(json!({ "jsonrpc": "2.0", "id": 7, "method": "initialize", "params": initialize }))
+        .await
+        .assert_status(401)
+        .assert_header_present("www-authenticate");
+    agent_rpc(&app, ADA, "initialize", initialize)
+        .await
+        .assert_ok()
+        .assert_json(json!({ "result": { "protocolVersion": "2025-06-18" } }));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_check_that_fails_with_401_is_an_internal_error_without_a_challenge(app: Application) -> laravel::Result<()> {
+    User::named("Broken").await?;
+
+    agent_rpc(&app, "Broken;job:42;;rw", "tools/list", json!({}))
+        .await
+        .assert_status(500)
+        .assert_header_missing("www-authenticate");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_check_reads_the_body_as_it_came(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let body = "{ \"jsonrpc\": \"2.0\",  \"id\": 7, \"method\": \"ping\" }\n";
+    let sent = |signed: &'static str| {
+        app.post("/agents/mcp")
+            .header("x-agent", ADA)
+            .header("x-signed", signed)
+            .header("content-type", "application/json")
+            .body(body)
+    };
+
+    sent(body.trim_end()).await.assert_forbidden();
+    sent("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}")
+        .await
+        .assert_forbidden();
+    // A header can't end in a line break: the body's own is cut off in the header the test sends, so it is sent as it
+    // came with it.
+    let exact = app
+        .post("/agents/mcp")
+        .header("x-agent", ADA)
+        .header("x-signed", body.trim_end())
+        .header("content-type", "application/json")
+        .body(body.trim_end())
+        .await;
+    exact.assert_ok().assert_json(json!({ "id": 7, "result": {} }));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_entrance_offers_its_own_tools_and_mcp_its_own(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let mut olga = User::named("Olga").await?;
+    update!(olga { is_admin: true }).await?;
+    User::named("Shy").await?;
+
+    assert_eq!(
+        names(&agent_rpc(&app, ADA, "tools/list", json!({})).await),
+        ["notes_list", "notes_add", "notes_suggest"]
+    );
+    assert_eq!(
+        names(&agent_rpc(&app, "Olga;person;;rw", "tools/list", json!({})).await),
+        ["notes_list", "notes_add", "notes_suggest", "admin_users_count"]
+    );
+    // Only what reads, for an agent that may only read; nothing of the notes for Shy, who keeps agents out of them.
+    assert_eq!(
+        names(&agent_rpc(&app, "Ada;person;;r", "tools/list", json!({})).await),
+        ["notes_list"]
+    );
+    assert_eq!(
+        names(&agent_rpc(&app, "Shy;person;;rw", "tools/list", json!({})).await),
+        Vec::<String>::new()
+    );
+
+    // `/mcp` lists its own tools, without the entrance's.
+    let token = ada.token(&[Area::Notes], Access::ReadWrite).await?;
+    let listed = app
+        .post("/mcp")
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
+        .await;
+    assert_eq!(names(&listed), ["notes_list", "notes_add"]);
+    // And a tool of `/mcp` alone isn't there at the entrance, even for an administrator.
+    agent_rpc(
+        &app,
+        "Olga;person;;rw",
+        "tools/call",
+        json!({ "name": "admin_request_shown", "arguments": {} }),
+    )
+    .await
+    .assert_ok()
+    .assert_json(json!({ "error": { "code": -32602, "message": "Unknown tool: admin_request_shown" } }));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_tool_the_caller_may_not_use_now_answers_in_the_entrances_words(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    User::named("Quiet").await?;
+    User::named("Shy").await?;
+
+    let closed = agent_call(&app, ADA, "admin_users_count", json!({})).await;
+    assert_eq!(closed["result"]["isError"], json!(true));
+    assert_eq!(
+        closed["result"]["content"][0]["text"],
+        json!("Admin isn't open to agents. Switch it on under Settings.")
+    );
+    let kept_out = agent_call(&app, "Shy;person;;rw", "notes_list", json!({})).await;
+    assert_eq!(
+        kept_out["result"]["content"][0]["text"],
+        json!("Notes isn't open to agents. Switch it on under Settings.")
+    );
+    // A tool that writes, for an agent that may only read: the entrance's words, and no `403` asking to sign in again.
+    let reading = agent_rpc(
+        &app,
+        "Ada;person;;r",
+        "tools/call",
+        json!({ "name": "notes_add", "arguments": { "body": "Milk" } }),
+    )
+    .await;
+    reading.assert_ok().assert_header_missing("www-authenticate");
+    assert_eq!(reading.json()["result"]["isError"], json!(true));
+    assert_eq!(Note::query().count().await?, 0);
+
+    // Without words of the entrance, as a tool that isn't there.
+    agent_rpc(
+        &app,
+        "Quiet;person;;rw",
+        "tools/call",
+        json!({ "name": "admin_users_count", "arguments": {} }),
+    )
+    .await
+    .assert_json(json!({ "error": { "code": -32602, "message": "Unknown tool: admin_users_count" } }));
+    // An area switched to reading for everyone reads for agents too, and what writes there gets the entrance's words.
+    McpSettings::current()
+        .await?
+        .with_state(Area::Notes, AreaState::ReadOnly)
+        .save()
+        .await?;
+    assert_eq!(
+        names(&agent_rpc(&app, ADA, "tools/list", json!({})).await),
+        ["notes_list"]
+    );
+    let read_only = agent_call(&app, ADA, "notes_add", json!({ "body": "Milk" })).await;
+    assert_eq!(
+        read_only["result"]["content"][0]["text"],
+        json!("Notes isn't open to agents. Switch it on under Settings.")
+    );
+    // With MCP switched off, the entrance is gone as `/mcp` is.
+    feature::deactivate(laravel_rust_mcp_access::endpoint).await?;
+    agent_rpc(&app, ADA, "tools/list", json!({})).await.assert_not_found();
+    assert_eq!(Note::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_call_that_writes_is_logged_as_the_agent_and_a_suggestion_as_suggested(
+    app: Application,
+) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+
+    let added = agent_call(&app, ADA, "notes_add", json!({ "body": "Milk" })).await;
+    assert_eq!(added["result"]["isError"], json!(false));
+    let suggested = agent_call(&app, "Ada;order:7;;rw", "notes_suggest", json!({ "body": "Eggs" })).await;
+    assert_eq!(suggested["result"]["isError"], json!(false));
+    let invalid = agent_call(
+        &app,
+        ADA,
+        "notes_add",
+        json!({ "body": "far more than twenty characters" }),
+    )
+    .await;
+    assert_eq!(invalid["result"]["isError"], json!(true));
+    agent_call(&app, ADA, "notes_list", json!({})).await;
+
+    let bodies: Vec<String> = Note::query().get().await?.into_iter().map(|note| note.body).collect();
+    assert_eq!(bodies, ["Milk", "suggested: Eggs"]);
+    let logged: Vec<(String, Outcome, Origin, i64)> = McpAction::query()
+        .order_by(McpAction::id.asc())
+        .get()
+        .await?
+        .into_iter()
+        .map(|action| (action.tool.clone(), action.outcome, action.origin(), action.holder_id))
+        .collect();
+    let job = Origin::Agent {
+        principal: "job:42".to_owned(),
+        session: Some("support".to_owned()),
+    };
+    assert_eq!(
+        logged,
+        [
+            ("notes_add".to_owned(), Outcome::Done, job.clone(), ada.id),
+            (
+                "notes_suggest".to_owned(),
+                Outcome::Suggested,
+                Origin::Agent {
+                    principal: "order:7".to_owned(),
+                    session: None
+                },
+                ada.id
+            ),
+            ("notes_add".to_owned(), Outcome::Invalid, job, ada.id),
+        ]
+    );
+    // The log's page names the agent where it names a token.
+    app.get("/oversight/mcp/actions")
+        .header("accept", "application/json")
+        .acting_as(&ada)
+        .await
+        .assert_ok()
+        .assert_json_path("actions.0.outcome", "invalid")
+        .assert_json_path("actions.0.agent", "job:42")
+        .assert_json_path("actions.0.session", "support")
+        .assert_json_path("actions.0.token", "")
+        .assert_json_path("actions.0.via_browser", false)
+        .assert_json_path("actions.1.outcome", "suggested")
+        .assert_json_path("actions.1.session", Value::Null);
+    app.command("mcp-access:log")
+        .await
+        .assert_successful()
+        .assert_output_contains("(agent: job:42, support)")
+        .assert_output_contains("(agent: order:7)")
+        .assert_output_contains("suggested");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_call_run_again_after_a_conflict_is_logged_by_what_its_last_attempt_did(
+    app: Application,
+) -> laravel::Result<()> {
+    if db::default_connection()?.driver() != Driver::Postgres {
+        return Ok(());
+    }
+    User::named("Ada").await?;
+
+    let added = agent_call(&app, ADA, "notes_suggest", json!({ "body": "Retried" })).await;
+    assert_eq!(added["result"]["isError"], json!(false), "{added}");
+
+    let bodies: Vec<String> = Note::query().get().await?.into_iter().map(|note| note.body).collect();
+    assert_eq!(bodies, ["Retried"]);
+    let outcomes: Vec<Outcome> = McpAction::query()
+        .get()
+        .await?
+        .into_iter()
+        .map(|action| action.outcome)
+        .collect();
+    assert_eq!(outcomes, [Outcome::Done]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_principal_too_long_for_the_log_is_kept_shortened(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let principal = "x".repeat(300);
+
+    agent_call(
+        &app,
+        &format!("Ada;{principal};;rw"),
+        "notes_add",
+        json!({ "body": "Milk" }),
+    )
+    .await;
+
+    let Origin::Agent { principal: kept, .. } = McpAction::query().first().await?.or_abort(404)?.origin() else {
+        panic!("logged as the agent's");
+    };
+    assert_eq!(kept, "x".repeat(255));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_limit_counts_each_session_apart_and_answers_with_200(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+
+    for _ in 0..4 {
+        agent_call(&app, ADA, "notes_list", json!({})).await;
+    }
+    let slowed = agent_call(&app, ADA, "notes_list", json!({})).await;
+    assert_eq!(slowed["result"]["isError"], json!(true));
+    assert!(
+        slowed["result"]["content"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.starts_with("[mcp-access.try_again_in] Too many attempts. Try again in")),
+        "{slowed}"
+    );
+    assert!(
+        slowed["result"]["structuredContent"]["retryAfter"]
+            .as_u64()
+            .is_some_and(|seconds| seconds >= 1)
+    );
+    let ping = agent_rpc(&app, ADA, "ping", json!({})).await;
+    ping.assert_ok()
+        .assert_header_missing("retry-after")
+        .assert_json(json!({ "id": 7, "error": { "code": -32000 } }));
+
+    // Another session of the same holder, and `/mcp` with a token of hers, count apart.
+    agent_call(&app, "Ada;job:42;other;rw", "notes_list", json!({})).await["result"]["isError"]
+        .as_bool()
+        .filter(|is_error| !is_error)
+        .expect("the other session isn't slowed down");
+    let token = ada.token(&[Area::Notes], Access::ReadWrite).await?;
+    app.post("/mcp")
+        .header("authorization", format!("Bearer {token}"))
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_entrance_takes_no_other_method_and_answers_only_its_hosts(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    app.get("/agents/mcp").header("x-agent", ADA).await.assert_status(405);
+    app.delete("/agents/mcp")
+        .header("x-agent", ADA)
+        .await
+        .assert_status(405);
+    app.post("/agents/mcp")
+        .header("x-agent", ADA)
+        .header("host", "elsewhere.example")
+        .json(json!({ "jsonrpc": "2.0", "id": 7, "method": "ping" }))
+        .await
+        .assert_forbidden()
+        .assert_header_missing("www-authenticate");
+    app.post("/agents/mcp")
+        .header("x-agent", ADA)
+        .header("content-type", "application/json")
+        .body(format!(
+            "{{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\",\"pad\":\"{}\"}}",
+            "x".repeat(300 * 1024)
+        ))
+        .await
+        .assert_status(413);
+    // A client of 2025-06-18 that leaves its version out after `initialize` is answered in that version.
+    app.post("/agents/mcp")
+        .header("x-agent", ADA)
+        .json(json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/list" }))
+        .await
+        .assert_ok();
+
+    Ok(())
+}

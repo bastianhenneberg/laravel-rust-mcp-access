@@ -31,6 +31,11 @@ pub async fn log(
                 match entry.origin() {
                     Origin::Token { name, .. } => name,
                     Origin::Browser { name, .. } => format!("(browser: {name})"),
+                    Origin::Agent {
+                        principal,
+                        session: Some(session),
+                    } => format!("(agent: {principal}, {session})"),
+                    Origin::Agent { principal, .. } => format!("(agent: {principal})"),
                     Origin::Unrecorded => "(browser)".to_owned(),
                 },
                 entry.tool.clone(),

@@ -2,9 +2,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use laravel::auth::{Authenticatable, RememberToken};
-use laravel::db::DatabaseError;
+use laravel::db::{self, AssertSqlSafe, DatabaseError};
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::PasswordHash;
+use laravel::http::middleware::Timeout;
 #[cfg(feature = "ui")]
 use laravel::inertia;
 use laravel::model::{self, create, model};
@@ -14,11 +15,12 @@ use laravel::time::Timestamp;
 use laravel::view::Html;
 use std::collections::HashMap;
 
+use laravel::rate_limit::Limit;
 use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
 use laravel_rust_mcp_access::{
-    Access, Asking, Called, Described, Effect, Holder, HolderIds, McpAccessServiceProvider, McpAdministration, McpArea,
-    McpHolder, McpRequest, NewToken, Notice, Reach, Revoked, SwitchedOn, Tool, Visible, WRITE, issue,
-    record_from_browser, schema,
+    Access, Agent, Asking, Called, Caller, Described, Effect, Holder, HolderIds, McpAccessServiceProvider,
+    McpAdministration, McpArea, McpEntrance, McpHolder, McpRequest, NewToken, Notice, Reach, Revoked, SwitchedOn, Tool,
+    Visible, WRITE, issue, record_from_browser, schema,
 };
 use serde_json::{Map, Value};
 
@@ -111,11 +113,13 @@ impl McpHolder for User {
         std::future::ready(Ok(self.is_active))
     }
 
-    /// Administration for administrators only, and not through a token they named "Everyday".
+    /// Administration for administrators only, and not through a token they named "Everyday"; the notes for everyone,
+    /// but not through an agent for Shy, who keeps agents out of them.
     fn may_reach(&self, area: Area, reach: Reach<'_>) -> impl Future<Output = laravel::Result<bool>> + Send {
         let everyday = matches!(reach, Reach::Through(token) if token.name == "Everyday");
+        let agent_kept_out = matches!(reach, Reach::Agent(_)) && self.name == "Shy";
         std::future::ready(Ok(match area {
-            Area::Notes => true,
+            Area::Notes => !agent_kept_out,
             Area::Admin => self.is_admin && !everyday,
         }))
     }
@@ -382,6 +386,128 @@ impl Tool<User> for AddNote {
     }
 }
 
+/// Adds a note for its user to confirm: a suggestion, which the log tells from a note added. The first call that
+/// suggests "Retried" meets a conflict after it suggested, as when the database ends the transaction for another call's
+/// change, and run again adds the note itself. Only on PostgreSQL: the others raise a conflict only from a procedure,
+/// which a test's transaction can't create on MySQL and MariaDB.
+pub struct SuggestNote;
+
+/// Whether [`SuggestNote`] met its conflict already.
+static MET_A_CONFLICT: AtomicBool = AtomicBool::new(false);
+
+impl Tool<User> for SuggestNote {
+    fn name(&self) -> &'static str {
+        "notes_suggest"
+    }
+
+    fn area(&self) -> Area {
+        Area::Notes
+    }
+
+    fn effect(&self) -> Effect {
+        Effect::Creates
+    }
+
+    fn description(&self, _: &User) -> String {
+        "Suggests a note.".to_owned()
+    }
+
+    fn input_schema(&self) -> Map<String, Value> {
+        schema::<NewNote>()
+    }
+
+    fn call<'a>(&'a self, user: &'a User, arguments: Value, request: &'a McpRequest) -> Called<'a> {
+        Box::pin(async move {
+            let new: NewNote = laravel_rust_mcp_access::arguments(arguments).await?;
+            if new.body == "Retried" {
+                if !MET_A_CONFLICT.swap(true, Ordering::SeqCst) {
+                    request.mark_as_suggested();
+                    db::default_connection()?
+                        .query(AssertSqlSafe(
+                            "DO $$ BEGIN RAISE EXCEPTION 'could not serialize access' USING ERRCODE = '40001'; END $$",
+                        ))
+                        .unprepared()
+                        .await?;
+                }
+                let note = create!(Note {
+                    user_id: user.id,
+                    body: new.body
+                })
+                .await?;
+                return Ok(json!({ "added": note.id }));
+            }
+            let note = create!(Note {
+                user_id: user.id,
+                body: format!("suggested: {}", new.body)
+            })
+            .await?;
+            request.mark_as_suggested();
+
+            Ok(json!({ "suggested": note.id }))
+        })
+    }
+}
+
+/// The agents of a server the tests' application trusts, at `/agents/mcp`. Who calls is named in `X-Agent`, as
+/// `user;principal;session;access`, with an empty session for none and `r` or `rw` for the access. A request with
+/// `X-Signed` must send it with exactly the body, as a signature over the body as it came would. The user called
+/// Broken makes the check fail with a `401`; Quiet's agents get no word on a closed tool.
+pub struct Agents;
+
+impl McpEntrance for Agents {
+    type Holder = User;
+
+    const NAME: &'static str = "agents";
+    const LIMIT: Limit = Limit::per_minute(4);
+
+    fn tools() -> Vec<Arc<dyn Tool<User>>> {
+        vec![
+            Arc::new(ListNotes),
+            Arc::new(AddNote),
+            Arc::new(SuggestNote),
+            Arc::new(CountUsers),
+        ]
+    }
+
+    async fn caller(request: &Request) -> laravel::Result<Option<Caller<User>>> {
+        let Some([name, principal, session, access]) = request
+            .header("x-agent")
+            .map(|agent| agent.split(';').collect::<Vec<_>>())
+            .and_then(|parts| <[&str; 4]>::try_from(parts).ok())
+        else {
+            return Ok(None);
+        };
+        if name == "Broken" {
+            return Err(laravel::abort_with(401, "The check itself broke."));
+        }
+        let body = request.content().map_or(&[][..], |body| body.as_ref());
+        if request
+            .header("x-signed")
+            .is_some_and(|signed| signed.as_bytes() != body)
+        {
+            return Ok(None);
+        }
+        let Some(user) = User::query().filter(User::name.eq(name)).first().await? else {
+            return Ok(None);
+        };
+        let mut agent = Agent::new(principal);
+        if !session.is_empty() {
+            agent = agent.in_session(session);
+        }
+        let access = if access == "rw" {
+            Access::ReadWrite
+        } else {
+            Access::Read
+        };
+
+        Ok(Some(Caller::new(user, agent, access)))
+    }
+
+    fn closed(holder: &User, area: Area) -> Option<String> {
+        (holder.name != "Quiet").then(|| format!("{area:?} isn't open to agents. Switch it on under Settings."))
+    }
+}
+
 pub struct CountUsers;
 
 impl Tool<User> for CountUsers {
@@ -572,14 +698,7 @@ pub fn configure_without_database(
     answer: fn(McpAccessServiceProvider<User>) -> McpAccessServiceProvider<User>,
     tokens: ApiTokensServiceProvider,
 ) -> ApplicationBuilder {
-    configure_with_tools(answer, tokens, || {
-        vec![
-            Arc::new(ListNotes),
-            Arc::new(AddNote),
-            Arc::new(CountUsers),
-            Arc::new(ShowRequest),
-        ]
-    })
+    configure_with_tools(answer, tokens, usual_tools)
 }
 
 /// The test application of [`configure_without_database`] with `tools` in place of the usual ones.
@@ -587,6 +706,27 @@ pub fn configure_with_tools(
     answer: fn(McpAccessServiceProvider<User>) -> McpAccessServiceProvider<User>,
     tokens: ApiTokensServiceProvider,
     tools: fn() -> Vec<Arc<dyn Tool<User>>>,
+) -> ApplicationBuilder {
+    configure_within(answer, tokens, tools, None)
+}
+
+/// The tools of the test application, unless a test names others.
+pub fn usual_tools() -> Vec<Arc<dyn Tool<User>>> {
+    vec![
+        Arc::new(ListNotes),
+        Arc::new(AddNote),
+        Arc::new(CountUsers),
+        Arc::new(ShowRequest),
+    ]
+}
+
+/// The test application of [`configure_with_tools`], whose MCP requests time out as `timeout` says, if given, instead
+/// of after the framework's 30 seconds.
+pub fn configure_within(
+    answer: fn(McpAccessServiceProvider<User>) -> McpAccessServiceProvider<User>,
+    tokens: ApiTokensServiceProvider,
+    tools: fn() -> Vec<Arc<dyn Tool<User>>>,
+    timeout: Option<Timeout>,
 ) -> ApplicationBuilder {
     Application::configure()
         // Not the crate's own directory, whose `lang` the application would read as its own: the German texts must come
@@ -598,24 +738,32 @@ pub fn configure_with_tools(
         })
         .with_providers(move |providers| {
             providers.add(tokens);
-            providers.add(answer(McpAccessServiceProvider::new(tools())));
+            providers.add(answer(McpAccessServiceProvider::new(tools()).entrance::<Agents>()));
             #[cfg(feature = "ui")]
             providers.add(laravel_rust_wayfinder::WayfinderServiceProvider::new());
         })
         .with_routing(|routing, _| {
-            routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
+            routing
+                .api(|route| {
+                    laravel_rust_mcp_access::routes::<User>(route);
+                    laravel_rust_mcp_access::entrance_routes::<Agents>(route, "/agents/mcp");
+                })
+                .api_prefix("");
             routing.web(|route| {
                 route.prefix("/admin").group(laravel_rust_mcp_access::settings_routes);
                 route.prefix("/oversight").group(laravel_rust_mcp_access::admin_routes);
             });
         })
-        .with_middleware(|middleware, _| {
+        .with_middleware(move |middleware, _| {
+            if let Some(timeout) = timeout {
+                middleware.api(|api| {
+                    api.append(timeout);
+                });
+            }
             #[cfg(feature = "ui")]
             middleware.web(|web| {
                 web.append(inertia::middleware(Pages));
             });
-            #[cfg(not(feature = "ui"))]
-            let _ = middleware;
         })
         .with_envs([
             ("DB_CONNECTION", "postgres"),

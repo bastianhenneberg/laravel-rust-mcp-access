@@ -23,12 +23,24 @@ via_browser: boolean,
 /**
  * Who did it in the browser.
  */
-by: string | null, token: string, tool: string, arguments: JsonValue, outcome: McpActionOutcome, };
+by: string | null, 
+/**
+ * The token it came with, by the name it had then; empty for one made in the browser or by an agent.
+ */
+token: string, 
+/**
+ * Whom the agent acted for, when an agent did it through an entrance of the application.
+ */
+agent: string | null, 
+/**
+ * The agent's session, if it named one.
+ */
+session: string | null, tool: string, arguments: JsonValue, outcome: McpActionOutcome, };
 
 /**
  * How a call ended.
  */
-export type McpActionOutcome = "done" | "invalid" | "denied" | "failed";
+export type McpActionOutcome = "done" | "invalid" | "denied" | "failed" | "suggested";
 
 /**
  * What the log sorts by: only the time, which its indexes cover.

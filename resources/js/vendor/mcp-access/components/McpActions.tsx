@@ -10,6 +10,7 @@ import { type McpTableColumn, type McpTableFilter, type McpTableProps, useDataTa
 
 const OUTCOMES: Record<McpActionOutcome, { name: MessageKey; variant: 'secondary' | 'outline' | 'destructive' }> = {
     done: { name: 'mcp-access.actions.outcomes.done', variant: 'secondary' },
+    suggested: { name: 'mcp-access.actions.outcomes.suggested', variant: 'outline' },
     invalid: { name: 'mcp-access.actions.outcomes.invalid', variant: 'outline' },
     denied: { name: 'mcp-access.actions.outcomes.denied', variant: 'destructive' },
     failed: { name: 'mcp-access.actions.outcomes.failed', variant: 'destructive' },
@@ -122,6 +123,11 @@ export function McpActionLog({
             header: t('mcp-access.actions.columns.token'),
             showFrom: 'md',
             cell: (action) => {
+                if (action.agent) {
+                    return action.session
+                        ? t('mcp-access.actions.via_agent_in', { principal: action.agent, session: action.session })
+                        : t('mcp-access.actions.via_agent', { principal: action.agent });
+                }
                 if (!action.via_browser) {
                     return action.token;
                 }

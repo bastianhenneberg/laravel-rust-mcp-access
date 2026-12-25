@@ -8,11 +8,12 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use laravel_rust_api_tokens::ApiToken;
 use laravel_rust_support::{REMOVED, SecretNames};
 
 use crate::area::McpHolder;
+use crate::entrance::Agent;
 use crate::oversight::Holder;
+use crate::tool::McpRequest;
 
 /// A call of a tool that does more than [read](crate::Effect::Reads), refused ones included, or a change the
 /// application logged from its pages with [`record_from_browser`].
@@ -38,6 +39,8 @@ pub struct McpAction {
     by_type: Option<String>,
     by_id: Option<i64>,
     by_name: Option<String>,
+    agent_principal: Option<String>,
+    agent_session: Option<String>,
     /// When.
     pub created_at: Timestamp,
 }
@@ -60,6 +63,13 @@ pub enum Origin {
         /// Their name at the time.
         name: String,
     },
+    /// An agent, through one of the application's [entrances](crate::McpEntrance).
+    Agent {
+        /// Whom it acted for, as [`Agent::principal`](crate::Agent::principal) named them.
+        principal: String,
+        /// Its session, if it named one.
+        session: Option<String>,
+    },
     /// A page of the application, logged by 0.1 without who made the change.
     Unrecorded,
 }
@@ -68,15 +78,20 @@ impl McpAction {
     /// Where the change came from.
     #[must_use]
     pub fn origin(&self) -> Origin {
-        // A check in the table keeps either the token's columns, or those of who made it in the browser, or none.
-        match (&self.by_type, self.by_id, &self.token_name) {
-            (Some(kind), Some(id), _) => Origin::Browser {
+        // A check in the table keeps either the token's columns, or those of who made it in the browser, or the
+        // agent's, or none.
+        match (&self.by_type, self.by_id, &self.token_name, &self.agent_principal) {
+            (Some(kind), Some(id), _, _) => Origin::Browser {
                 by: Holder::new(kind, id),
                 name: self.by_name.clone().unwrap_or_default(),
             },
-            (_, _, Some(name)) => Origin::Token {
+            (_, _, Some(name), _) => Origin::Token {
                 id: self.token_id,
                 name: name.clone(),
+            },
+            (_, _, _, Some(principal)) => Origin::Agent {
+                principal: principal.clone(),
+                session: self.agent_session.clone(),
             },
             _ => Origin::Unrecorded,
         }
@@ -97,34 +112,53 @@ pub enum Outcome {
     Denied,
     /// Something went wrong.
     Failed,
+    /// It stored a suggestion for a person to confirm instead, as the tool [said](crate::McpRequest::mark_as_suggested).
+    Suggested,
 }
 
 impl Outcome {
     /// Every outcome, in the order a filter offers them.
-    pub const ALL: &'static [Outcome] = &[Outcome::Done, Outcome::Invalid, Outcome::Denied, Outcome::Failed];
+    pub const ALL: &'static [Outcome] = &[
+        Outcome::Done,
+        Outcome::Suggested,
+        Outcome::Invalid,
+        Outcome::Denied,
+        Outcome::Failed,
+    ];
 }
 
+/// Logs a call of `tool` that `request` made as `holder`, with the token or the agent it came from.
 pub(crate) async fn record(
     holder: &impl McpHolder,
-    token: &ApiToken,
+    request: &McpRequest,
     tool: &str,
     arguments: &Value,
     outcome: Outcome,
 ) -> laravel::Result<()> {
+    let made = Holder::of(holder)?;
+    let token = request.token();
+    let agent = request.agent();
     create!(McpAction {
-        holder_type: token.holder_type.clone(),
-        holder_id: token.holder_id,
+        holder_type: made.kind,
+        holder_id: made.id,
         holder_name: holder.holder_name(),
         tool: tool.to_owned(),
         arguments: Json(arguments.clone()),
         outcome,
-        token_id: Some(token.id),
-        token_name: Some(token.name.clone()),
+        token_id: token.map(|token| token.id),
+        token_name: token.map(|token| token.name.clone()),
+        agent_principal: agent.map(|agent| kept(agent.principal())),
+        agent_session: agent.and_then(Agent::session).map(kept),
         created_at: laravel::now().timestamp(),
     })
     .await?;
 
     Ok(())
+}
+
+/// `text` as the log keeps an agent's names: its first [`Agent::LONGEST`] characters.
+fn kept(text: &str) -> String {
+    text.chars().take(Agent::LONGEST).collect()
 }
 
 /// Logs a change made in the browser to `holder`, such as setting up a service account or issuing it a token, as
@@ -442,7 +476,13 @@ fn without_nul(text: &str) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::{SecretFields, loggable};
+    use super::{SecretFields, kept, loggable};
+
+    #[test]
+    fn the_log_keeps_the_first_255_characters_of_an_agents_name() {
+        assert_eq!(kept(&"ä".repeat(300)), "ä".repeat(255));
+        assert_eq!(kept("job:42"), "job:42");
+    }
 
     #[test]
     fn long_texts_are_shortened_and_a_large_entry_becomes_its_size() {

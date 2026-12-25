@@ -8,21 +8,31 @@ use common::User;
 use laravel::lang;
 use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
-use laravel_rust_mcp_access::{AREAS_REQUIRED, Access, NewToken, issue};
+use laravel_rust_mcp_access::{AREAS_REQUIRED, Access, NewToken, WRITE, issue};
 use serde_json::{Map, Value};
 
-/// A new message without a translation fails here, and so does the translation of one that is gone.
+/// A new message without a translation fails here, and so does the translation of one that is gone. The label of
+/// [`WRITE`], which the token pages show, is translated beside them.
 #[laravel::test]
 fn every_message_is_translated_into_german() {
     let messages: BTreeSet<&str> = include_str!("../src/messages.rs")
         .split("pub const ")
         .skip(1)
         .map(|message| message.split('"').nth(1).expect("a message is one string"))
+        .chain([WRITE.label()])
         .collect();
     let german: Map<String, Value> = serde_json::from_str(include_str!("../lang/de.json")).expect("valid JSON");
 
     assert!(messages.contains(AREAS_REQUIRED), "the messages were found");
     assert_eq!(german.keys().map(String::as_str).collect::<BTreeSet<_>>(), messages);
+}
+
+#[laravel::test(app = common::create)]
+fn the_label_of_writing_is_its_english_and_translated(_app: Application) {
+    lang::set_locale("en");
+    assert_eq!(lang::get!(WRITE.label()), "Change things through MCP");
+    lang::set_locale("de");
+    assert_eq!(lang::get!(WRITE.label()), "Über MCP ändern");
 }
 
 #[laravel::test(app = common::create)]

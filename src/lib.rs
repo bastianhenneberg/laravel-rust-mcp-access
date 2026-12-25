@@ -30,6 +30,7 @@ pub mod administration;
 mod area;
 mod audit;
 mod commands;
+mod entrance;
 pub mod events;
 mod host;
 mod menu;
@@ -59,6 +60,7 @@ use crate::audit::SecretFields;
 pub use administration::SwitchedSettings;
 pub use area::{Access, McpArea, McpHolder, OfferedArea, Reach, WRITE, abilities, may_grant, offered_to};
 pub use audit::{McpAction, Origin, Outcome, prune, record_from_browser};
+pub use entrance::{Agent, Caller, McpEntrance};
 pub use menu::{MenuItem, menu};
 pub use messages::{AREA_CLOSED, AREAS_REQUIRED, ARGUMENTS_UNREADABLE, WRITE_CLOSED};
 pub use notice::Notice;
@@ -89,6 +91,8 @@ pub struct McpAccessServiceProvider<U: McpHolder + 'static> {
     authorization_server: resource::AuthorizationServer,
     trusted_hosts: host::TrustedHosts,
     log_keeping: audit::LogKeeping,
+    limit: server::TokenLimit,
+    entrances: Vec<entrance::Registered<U>>,
     user: PhantomData<fn() -> U>,
 }
 
@@ -103,6 +107,8 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
             authorization_server: resource::AuthorizationServer::default(),
             trusted_hosts: host::TrustedHosts::default(),
             log_keeping: audit::LogKeeping::default(),
+            limit: server::TokenLimit::default(),
+            entrances: Vec::new(),
             user: PhantomData,
         }
     }
@@ -189,7 +195,25 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
         self
     }
 
-    /// Whether the application's areas and tools make sense, checked when it boots: no two areas or tools of one name.
+    /// How many requests a token's holder may send to `/mcp`, counted per holder: 50 a minute unless set, such as
+    /// `Limit::per_minute(120)`. A request over it gets `429` with `Retry-After`. The
+    /// [entrances](McpEntrance) count apart, each by its own [`LIMIT`](McpEntrance::LIMIT).
+    #[must_use]
+    pub const fn limit(mut self, limit: laravel::rate_limit::Limit) -> Self {
+        self.limit = server::TokenLimit(limit);
+        self
+    }
+
+    /// Opens the entrance `E` beside `/mcp`, with its own tools, for the callers it checks itself; mount its route with
+    /// [`entrance_routes`].
+    #[must_use]
+    pub fn entrance<E: McpEntrance<Holder = U>>(mut self) -> Self {
+        self.entrances.push(entrance::Registered::of::<E>());
+        self
+    }
+
+    /// Whether the application's areas, tools and entrances make sense, checked when it boots: no two areas, no two
+    /// tools of `/mcp` or of one entrance, and no two entrances of one name.
     fn check(&self) -> laravel::Result<()> {
         if let Some(name) = Areas::of::<U::Area>().duplicate() {
             return Err(laravel::Error::msg(format!("The MCP area `{name}` is declared twice.")));
@@ -197,8 +221,37 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
         if let Some(name) = self.tools.duplicate() {
             return Err(laravel::Error::msg(format!("The MCP tool `{name}` is declared twice.")));
         }
+        for (index, entrance) in self.entrances.iter().enumerate() {
+            if self.entrances[..index]
+                .iter()
+                .any(|earlier| earlier.name == entrance.name)
+            {
+                return Err(laravel::Error::msg(format!(
+                    "The MCP entrance `{}` is opened twice.",
+                    entrance.name
+                )));
+            }
+            if let Some(name) = entrance.tools.duplicate() {
+                return Err(laravel::Error::msg(format!(
+                    "The MCP tool `{name}` is declared twice for the entrance `{}`.",
+                    entrance.name
+                )));
+            }
+        }
 
         Ok(())
+    }
+
+    /// The names of the tools that write, of `/mcp` and of every entrance, each once, as the log's filter offers them.
+    fn writing_tools(&self) -> Vec<&'static str> {
+        let mut writing: Vec<&'static str> = self.tools.writing().collect();
+        for name in self.entrances.iter().flat_map(|entrance| entrance.tools.writing()) {
+            if !writing.contains(&name) {
+                writing.push(name);
+            }
+        }
+
+        writing
     }
 }
 
@@ -211,6 +264,8 @@ impl<U: McpHolder + 'static> std::fmt::Debug for McpAccessServiceProvider<U> {
             .field("authorization_server", &self.authorization_server)
             .field("trusted_hosts", &self.trusted_hosts)
             .field("log_keeping", &self.log_keeping)
+            .field("limit", &self.limit)
+            .field("entrances", &self.entrances)
             .finish()
     }
 }
@@ -221,8 +276,12 @@ impl<U: McpHolder + 'static> ServiceProvider for McpAccessServiceProvider<U> {
         app.translations(laravel::embed!("lang"));
         app.discover(env!("CARGO_CRATE_NAME"));
         app.instance(Areas::of::<U::Area>());
-        app.instance(oversight::WritingTools(self.tools.writing().collect()));
+        app.instance(oversight::WritingTools(self.writing_tools()));
         app.instance(self.tools.clone());
+        app.instance(self.limit);
+        for entrance in &self.entrances {
+            (entrance.register)(app, &entrance.tools);
+        }
         app.instance(self.secrets.clone());
         app.instance(self.administration.clone());
         app.instance(self.authorization_server.clone());
@@ -313,6 +372,19 @@ pub fn routes<U: McpHolder + 'static>(route: &mut Router) {
             resource::metadata::<U::Area>,
         )
         .middleware(switch::while_switched_on());
+}
+
+/// The MCP endpoint of the entrance `E` at `path`, such as `POST /agents/mcp`, for the callers it checks itself.
+///
+/// Mount it among the application's API routes, without a session or a CSRF token, as [`routes`]; register the
+/// entrance with [`McpAccessServiceProvider::entrance`]. It answers requests for the hosts and origins `/mcp` answers
+/// for, takes bodies of up to 256 KiB, and is off while MCP is [switched off](endpoint). `GET` and `DELETE` get `405`:
+/// it keeps no session and sends no stream.
+pub fn entrance_routes<E: McpEntrance>(route: &mut Router, path: &str) {
+    route
+        .post(path, server::serve_entrance::<E>)
+        .middleware(switch::while_switched_on())
+        .middleware(LimitBody::bytes(256 * 1024));
 }
 
 /// The pages for whoever looks after MCP: everyone's tokens at `/mcp/tokens`, and the log at `/mcp/actions`.

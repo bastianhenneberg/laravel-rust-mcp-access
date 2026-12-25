@@ -566,7 +566,9 @@ async fn the_newest_version_needs_the_clients_capabilities_in_every_request(app:
 }
 
 #[laravel::test(app = common::create)]
-async fn older_versions_name_their_version_in_a_header_after_initialize(app: Application) -> laravel::Result<()> {
+async fn older_versions_name_their_version_in_a_header_after_initialize_or_speak_the_oldest(
+    app: Application,
+) -> laravel::Result<()> {
     let token = User::named("Ada")
         .await?
         .token(&[Area::Notes], Access::ReadWrite)
@@ -579,10 +581,8 @@ async fn older_versions_name_their_version_in_a_header_after_initialize(app: App
         request.json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
     };
 
-    ping(None)
-        .await
-        .assert_status(400)
-        .assert_json(json!({ "error": { "code": -32020 } }));
+    // The specification has a server assume a version when the header is missing; this one keeps no session.
+    ping(None).await.assert_ok().assert_json(json!({ "result": {} }));
     ping(Some("1999-01-01")).await.assert_status(400).assert_json(json!({
         "error": { "code": -32022, "data": { "requested": "1999-01-01" } },
     }));
@@ -1436,6 +1436,28 @@ async fn a_token_makes_at_most_50_requests_a_minute_and_learns_when_to_go_on(app
     rpc(&app, &token, "ping", json!({})).await.assert_status(429);
     app.travel(200.milliseconds());
     rpc(&app, &token, "ping", json!({})).await.assert_ok();
+
+    Ok(())
+}
+
+fn limited_to_three_a_minute() -> Application {
+    common::configure_with(|provider| provider.limit(Limit::per_minute(3))).create()
+}
+
+#[laravel::test(app = limited_to_three_a_minute)]
+async fn the_application_sets_how_many_requests_a_token_makes(app: Application) -> laravel::Result<()> {
+    let token = User::named("Ada")
+        .await?
+        .token(&[Area::Notes], Access::ReadWrite)
+        .await?;
+
+    for _ in 0..3 {
+        rpc(&app, &token, "ping", json!({})).await.assert_ok();
+    }
+    rpc(&app, &token, "ping", json!({}))
+        .await
+        .assert_status(429)
+        .assert_header("x-ratelimit-limit", "3");
 
     Ok(())
 }

@@ -1,6 +1,7 @@
 use std::fmt;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use laravel::axum::extract::FromRequestParts;
 use laravel::axum::http::request::Parts;
@@ -12,6 +13,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::area::McpHolder;
+use crate::audit::Outcome;
+use crate::entrance::Agent;
 use crate::messages::ARGUMENTS_UNREADABLE;
 
 /// What [`Tool::call`] returns: the tool's result as JSON, which the client gets as text and as structured content.
@@ -72,8 +75,9 @@ pub trait Tool<U: McpHolder>: Send + Sync + 'static {
     fn call<'a>(&'a self, user: &'a U, arguments: Value, request: &'a McpRequest) -> Called<'a>;
 
     /// Whether it is there right now, such as while the package that brings it is switched on. Asked once a request;
-    /// while it says no, the tool is missing from the list and a call answers as for a tool that doesn't exist. There
-    /// by default: this is no right, which [`McpHolder::may_reach`] and the token's abilities answer.
+    /// while it says no, the tool is missing from the list and a call answers as for a tool that doesn't exist, or at
+    /// an [entrance](crate::McpEntrance) as its [`closed`](crate::McpEntrance::closed) says. There by default: this is
+    /// no right, which [`McpHolder::may_reach`] and the token's abilities answer.
     fn is_switched_on(&self) -> SwitchedOn<'_> {
         Box::pin(std::future::ready(Ok(true)))
     }
@@ -110,27 +114,82 @@ impl Effect {
     }
 }
 
-/// The HTTP request an MCP call came in, and the token it carries.
+/// The HTTP request an MCP call came in, and who sent it: a client with its token, or a caller the application checked
+/// itself at one of its [entrances](crate::McpEntrance).
 ///
 /// A tool takes from it what a handler would take as an extractor, such as the password broker to send a link, and asks
 /// the token what it may do beyond its own area, such as an opt-in area the tool's checks depend on.
 ///
-/// Its debug output shows the method, the path and the token, but no header, since `Authorization` carries the token
+/// Its debug output shows the method, the path and who called, but no header, since `Authorization` carries the token
 /// itself.
 pub struct McpRequest {
     parts: Parts,
-    token: ApiToken,
+    by: CalledBy,
+    suggested: AtomicBool,
+}
+
+/// Who sent an MCP request.
+enum CalledBy {
+    Token(ApiToken),
+    Agent(Agent),
 }
 
 impl McpRequest {
-    pub(crate) const fn new(parts: Parts, token: ApiToken) -> Self {
-        Self { parts, token }
+    pub(crate) const fn through_token(parts: Parts, token: ApiToken) -> Self {
+        Self {
+            parts,
+            by: CalledBy::Token(token),
+            suggested: AtomicBool::new(false),
+        }
     }
 
-    /// The token the call came with, with the abilities its holder may still grant.
+    pub(crate) const fn from_agent(parts: Parts, agent: Agent) -> Self {
+        Self {
+            parts,
+            by: CalledBy::Agent(agent),
+            suggested: AtomicBool::new(false),
+        }
+    }
+
+    /// The token the call came with, with the abilities its holder may still grant; none for a call through one of the
+    /// application's [entrances](crate::McpEntrance).
     #[must_use]
-    pub const fn token(&self) -> &ApiToken {
-        &self.token
+    pub const fn token(&self) -> Option<&ApiToken> {
+        match &self.by {
+            CalledBy::Token(token) => Some(token),
+            CalledBy::Agent(_) => None,
+        }
+    }
+
+    /// The agent the call came from, through one of the application's [entrances](crate::McpEntrance); none for a call
+    /// with a token.
+    #[must_use]
+    pub const fn agent(&self) -> Option<&Agent> {
+        match &self.by {
+            CalledBy::Token(_) => None,
+            CalledBy::Agent(agent) => Some(agent),
+        }
+    }
+
+    /// Logs this call as [suggested](Outcome::Suggested) rather than done when it succeeds: the tool stored a
+    /// suggestion for a person to confirm instead of doing what was asked, such as for an agent working on an order.
+    pub fn mark_as_suggested(&self) {
+        self.suggested.store(true, Ordering::Relaxed);
+    }
+
+    /// Forgets [`mark_as_suggested`](Self::mark_as_suggested) before an attempt of the call, as the one before was
+    /// rolled back.
+    pub(crate) fn forget_suggested(&self) {
+        self.suggested.store(false, Ordering::Relaxed);
+    }
+
+    /// How the call is logged when it does what was asked.
+    pub(crate) fn outcome_when_done(&self) -> Outcome {
+        if self.suggested.load(Ordering::Relaxed) {
+            Outcome::Suggested
+        } else {
+            Outcome::Done
+        }
     }
 
     /// `T`, as a handler with a `T` parameter would get it.
@@ -150,11 +209,15 @@ impl McpRequest {
 
 impl fmt::Debug for McpRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("McpRequest")
+        let mut debug = f.debug_struct("McpRequest");
+        debug
             .field("method", &self.parts.method)
-            .field("path", &self.parts.uri.path())
-            .field("token", &self.token.id)
-            .finish_non_exhaustive()
+            .field("path", &self.parts.uri.path());
+        match &self.by {
+            CalledBy::Token(token) => debug.field("token", &token.id),
+            CalledBy::Agent(agent) => debug.field("agent", agent),
+        };
+        debug.finish_non_exhaustive()
     }
 }
 
@@ -277,7 +340,34 @@ pub fn schema<T: JsonSchema>() -> Map<String, Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::Effect;
+    use laravel::axum::http::Request;
+
+    use super::{Effect, McpRequest};
+    use crate::audit::Outcome;
+    use crate::entrance::Agent;
+
+    #[test]
+    fn a_request_of_an_agent_shows_the_agent_and_is_logged_as_done_unless_it_suggested() {
+        let (parts, ()) = Request::post("/agents/mcp")
+            .header("authorization", "Bearer secret")
+            .body(())
+            .expect("a request")
+            .into_parts();
+        let request = McpRequest::from_agent(parts, Agent::new("job:42").in_session("support"));
+
+        let shown = format!("{request:?}");
+        assert!(
+            shown.contains(r#"agent: Agent { principal: "job:42", session: Some("support") }"#),
+            "{shown}"
+        );
+        assert!(!shown.contains("secret"), "{shown}");
+        assert!(request.token().is_none());
+        assert_eq!(request.outcome_when_done(), Outcome::Done);
+        request.mark_as_suggested();
+        assert_eq!(request.outcome_when_done(), Outcome::Suggested);
+        request.forget_suggested();
+        assert_eq!(request.outcome_when_done(), Outcome::Done);
+    }
 
     #[test]
     fn what_a_tool_does_decides_what_clients_are_told() {

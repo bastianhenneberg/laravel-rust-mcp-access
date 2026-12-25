@@ -3,6 +3,9 @@
 mod common;
 mod warnings;
 
+/// The migration as 0.2.2 shipped it, which MySQL refused at the log's check.
+#[path = "../database/migrations/2026_12_25_100000_mcp_actions_by_agents.rs"]
+mod by_agents;
 #[path = "../database/migrations/2026_12_03_160000_create_mcp_actions_table.rs"]
 mod create_mcp_actions;
 #[path = "../database/migrations/2026_12_03_150000_create_mcp_tokens_table.rs"]
@@ -11,7 +14,6 @@ mod create_mcp_tokens;
 mod mcp_holders;
 #[path = "../database/migrations/2026_12_05_100000_mcp_tokens_become_api_tokens.rs"]
 mod upgrade;
-/// The migration as 0.2.2 shipped it, which MySQL refused at the log's check.
 #[path = "fixtures/mcp_tokens_become_api_tokens_0_2_2.rs"]
 mod upgrade_0_2_2;
 
@@ -279,7 +281,11 @@ impl tracing::Subscriber for AskEachThread {
 
 /// Moves the tables of 0.1 over, as `laravel migrate` does.
 async fn upgrade() -> laravel::Result<()> {
-    db::transaction(async |tx| upgrade::migrate(tx).await).await
+    db::transaction(async |tx| {
+        upgrade::migrate(tx).await?;
+        by_agents::migrate(tx).await
+    })
+    .await
 }
 
 /// Runs the migration, which fails after doing all its work and so rolls back.
@@ -656,7 +662,7 @@ async fn an_upgrade_that_stopped_at_the_check_of_0_2_2_finishes(app: Application
 }
 
 #[laravel::test(app = common::create)]
-async fn the_log_keeps_either_a_token_or_who_made_the_change(_app: Application) -> laravel::Result<()> {
+async fn the_log_keeps_a_token_who_made_the_change_or_an_agent(_app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     let row = |token_name: Option<&str>, by_name: Option<&str>| {
         let (holder_id, token_name, by_name) = (ada.id, token_name.map(str::to_owned), by_name.map(str::to_owned));
@@ -695,14 +701,53 @@ async fn the_log_keeps_either_a_token_or_who_made_the_change(_app: Application) 
         created_at: laravel::now().timestamp(),
     })
     .await;
-    for refused in [row(Some("Laptop"), Some("Ada")).await, half] {
+    let agent = |token_name: Option<&str>, by_name: Option<&str>, principal: Option<&str>, session: Option<&str>| {
+        let by_id = by_name.map(|_| ada.id);
+        let by_type = by_name.map(|_| "user".to_owned());
+        let (token_name, by_name) = (token_name.map(str::to_owned), by_name.map(str::to_owned));
+        let (agent_principal, agent_session) = (principal.map(str::to_owned), session.map(str::to_owned));
+        async move {
+            create!(McpAction {
+                holder_type: "user".to_owned(),
+                holder_id: ada.id,
+                holder_name: "Ada".to_owned(),
+                token_name,
+                by_type,
+                by_id,
+                by_name,
+                agent_principal,
+                agent_session,
+                tool: "notes_add".to_owned(),
+                arguments: Json(json!({})),
+                outcome: Outcome::Done,
+                created_at: laravel::now().timestamp(),
+            })
+            .await
+        }
+    };
+    let by_agent = agent(None, None, Some("job:42"), Some("support")).await?;
+    agent(None, None, Some("person"), None).await?;
+    assert_eq!(
+        by_agent.origin(),
+        Origin::Agent {
+            principal: "job:42".to_owned(),
+            session: Some("support".to_owned())
+        }
+    );
+    for refused in [
+        row(Some("Laptop"), Some("Ada")).await,
+        half,
+        agent(Some("Laptop"), None, Some("person"), None).await,
+        agent(None, Some("Ada"), Some("person"), None).await,
+        agent(None, None, None, Some("support")).await,
+    ] {
         let refused = refused.unwrap_err();
         assert!(
             format!("{refused:?}").contains("mcp_actions_origin_check"),
             "{refused:?}"
         );
     }
-    assert_eq!(McpAction::query().count().await?, 3);
+    assert_eq!(McpAction::query().count().await?, 5);
 
     Ok(())
 }

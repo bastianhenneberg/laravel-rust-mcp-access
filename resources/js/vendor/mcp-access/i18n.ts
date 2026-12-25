@@ -19,7 +19,6 @@ const en = {
     'mcp-access.tokens.name_hint': 'How you will recognize it, such as “Claude Code laptop”.',
     'mcp-access.tokens.expiry': 'Valid for',
     'mcp-access.tokens.days': ':count days',
-    'mcp-access.tokens.write': 'Change things through MCP',
     'mcp-access.tokens.read_only': 'Read only',
     'mcp-access.tokens.read_only_hint': 'The token can’t change anything.',
     'mcp-access.tokens.areas': 'Areas',
@@ -97,11 +96,14 @@ const en = {
     'mcp-access.actions.columns.token': 'Token',
     'mcp-access.actions.columns.arguments': 'Given',
     'mcp-access.actions.outcomes.done': 'Done',
+    'mcp-access.actions.outcomes.suggested': 'Suggested',
     'mcp-access.actions.outcomes.invalid': 'Invalid input',
     'mcp-access.actions.outcomes.denied': 'Refused',
     'mcp-access.actions.outcomes.failed': 'Failed',
     'mcp-access.actions.via_browser': 'In the browser',
     'mcp-access.actions.via_browser_by': 'In the browser (:name)',
+    'mcp-access.actions.via_agent': 'Agent for :principal',
+    'mcp-access.actions.via_agent_in': 'Agent for :principal (:session)',
 } as const;
 
 /** A text of the package, such as `mcp-access.tokens.title`. */
@@ -121,7 +123,6 @@ const de: Record<MessageKey, string> = {
     'mcp-access.tokens.name_hint': 'Woran du es wiedererkennst, etwa „Claude Code Laptop“.',
     'mcp-access.tokens.expiry': 'Gültig',
     'mcp-access.tokens.days': ':count Tage',
-    'mcp-access.tokens.write': 'Über MCP ändern',
     'mcp-access.tokens.read_only': 'Nur lesen',
     'mcp-access.tokens.read_only_hint': 'Das Token kann nichts ändern.',
     'mcp-access.tokens.areas': 'Bereiche',
@@ -199,11 +200,14 @@ const de: Record<MessageKey, string> = {
     'mcp-access.actions.columns.token': 'Token',
     'mcp-access.actions.columns.arguments': 'Angaben',
     'mcp-access.actions.outcomes.done': 'Erledigt',
+    'mcp-access.actions.outcomes.suggested': 'Vorgeschlagen',
     'mcp-access.actions.outcomes.invalid': 'Ungültige Eingabe',
     'mcp-access.actions.outcomes.denied': 'Abgelehnt',
     'mcp-access.actions.outcomes.failed': 'Fehlgeschlagen',
     'mcp-access.actions.via_browser': 'Im Browser',
     'mcp-access.actions.via_browser_by': 'Im Browser (:name)',
+    'mcp-access.actions.via_agent': 'Agent für :principal',
+    'mcp-access.actions.via_agent_in': 'Agent für :principal (:session)',
 };
 
 export const messages: Record<string, Record<MessageKey, string>> = { en, de };

@@ -213,7 +213,8 @@ Likewise `mcp:write`: a holder whose `may_grant` refuses it issues only tokens t
 such as the consent page of an authorization server, offers only the areas the holder reaches.
 
 `Reach` tells `may_reach` how it is asked: `Reach::Granting` to give the area, on the token form, a consent page and the
-pages that list the areas, and `Reach::Through(token)` for a request that came with that token. An application that
+pages that list the areas, `Reach::Through(token)` for a request that came with that token, and `Reach::Agent(agent)` for
+a call through one of the application's [entrances](#entrances-for-callers-you-check-yourself). An application that
 holds some tokens to less than their holder answers by the token, such as a token made before its holder became an
 administrator, which keeps out of the administration:
 
@@ -269,6 +270,7 @@ fn may_reach(&self, area: Area, reach: Reach<'_>) -> impl Future<Output = larave
     let since_admin = match reach {
         Reach::Granting => true,
         Reach::Through(token) => self.admin_since.is_some_and(|since| token.created_at >= since),
+        Reach::Agent(_) => false,
     };
     std::future::ready(Ok(match area {
         Area::Notes => true,
@@ -559,6 +561,8 @@ checked by the rules of its version:
   names the server in `_meta` as your application's `APP_NAME`, and `tools/list` may be kept only by this token's client
   and not past the moment (`ttlMs: 0`, `cacheScope: "private"`), because the areas and switches decide what is in it.
 - 2025-11-25 and 2025-06-18 begin with `initialize`; every request after it names its version in `MCP-Protocol-Version`.
+  One that leaves the header out is answered in 2025-06-18, the oldest version the server speaks: the specification has
+  a server assume a version then, and this one keeps no session to know the one agreed on.
 - A version the server doesn't speak gets `400` with `-32022`, the versions it speaks and the one requested. A body that
   isn't JSON gets `400` with `-32700`.
 
@@ -569,8 +573,9 @@ checked by the rules of its version:
 - A request over a limit gets `429` with `Retry-After` and, as its body, a JSON-RPC error for the request's `id` with
   code `-32000`, a message such as "Too many attempts. Try again in 2 seconds." and the seconds as `data.retryAfter`, so
   clients that only read the body know how long to wait too. MCP leaves the body of an HTTP error open.
-- A holder's tokens make up to 50 requests a minute together, the whole minute at once if need be; past that they get
-  `429` with `Retry-After`, the seconds until it may go on. Bodies are limited to 256 KB, and a browser's request from
+- A holder's tokens make up to 50 requests a minute together, the whole minute at once if need be, or as many as
+  `.limit(Limit::per_minute(120))` on the provider sets; past that they get `429` with `Retry-After`, the seconds until
+  it may go on. Bodies are limited to 256 KB, and a browser's request from
   another origin gets `403`.
 - A refused host or origin gets `403` with a JSON-RPC error for the request's `id`:
   `{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"The MCP endpoint doesn't answer for this host."}}`, or
@@ -690,6 +695,103 @@ every host a request names, the loopback ones included, is an issuer, and the en
 [laravel-rust-multi-tenant](https://crates.io/crates/laravel-rust-multi-tenant) does with a host no tenant has.
 Otherwise anyone who sends another `Host` has the server describe itself as that host, an attack on the `Host` header.
 
+# Entrances for callers you check yourself
+
+Some callers sign in with no token: the agents of a server the application trusts, which sign each request with a key
+the two share, and act for a person of the application. For them the application opens an entrance of its own beside
+`/mcp`, such as `POST /agents/mcp`. It is a type that implements [`McpEntrance`]: its name, its own list of tools, and
+`caller`, which checks a request as it came, with its body untouched in `Request::content` and its path as it arrived
+in `OriginalUri`, and answers who calls: a [`Caller`] made of the holder, the [`Agent`] (whom it acts for, and its
+session) and how far it may act. Register it with `.entrance::<Agents>()` on the provider and mount it with
+`entrance_routes::<Agents>(route, "/agents/mcp")` among the API routes.
+
+```rust,no_run
+# use laravel_rust_mcp_access::{McpAccessServiceProvider, McpEntrance};
+# fn example<Agents: McpEntrance<Holder = User>>() { laravel::Application::configure().with_providers(|providers| {
+providers.add(McpAccessServiceProvider::new(tools()).entrance::<Agents>());
+# }).with_routing(|routing, _| {
+routing
+    .api(|route| {
+        laravel_rust_mcp_access::routes::<User>(route);
+        laravel_rust_mcp_access::entrance_routes::<Agents>(route, "/agents/mcp");
+    })
+    .api_prefix("");
+# }); }
+# #[derive(Clone, Copy, Debug, PartialEq, Eq)] enum Area { Notes, Admin }
+# impl laravel_rust_mcp_access::McpArea for Area {
+#     const ALL: &'static [Self] = &[Area::Notes, Area::Admin];
+#     fn ability(self) -> laravel_rust_api_tokens::Ability {
+#         laravel_rust_api_tokens::Ability::new("notes", "Notes")
+#     }
+# }
+# #[laravel::model::model]
+# #[derive(laravel::auth::Authenticatable)]
+# struct User {
+#     id: i64,
+#     #[auth(username)]
+#     name: String,
+#     #[serde(skip)]
+#     password: laravel::hash::PasswordHash,
+#     #[serde(skip)]
+#     remember_token: Option<laravel::auth::RememberToken>,
+#     is_active: bool,
+#     is_admin: bool,
+#     is_guest: bool,
+#     is_super_admin: bool,
+#     admin_since: Option<laravel::time::Timestamp>,
+# }
+# impl laravel_rust_api_tokens::HasApiTokens for User {
+#     type Key = i64;
+#     async fn find_token_holder(_: &str, _: i64) -> laravel::Result<Option<Self>> {
+#         Ok(None)
+#     }
+#     fn token_holder_id(&self) -> i64 {
+#         self.id
+#     }
+#     async fn may_use_tokens(&self) -> laravel::Result<bool> {
+#         Ok(true)
+#     }
+#     async fn may_grant(&self, _: &laravel_rust_api_tokens::Ability) -> laravel::Result<bool> {
+#         Ok(true)
+#     }
+# }
+# impl laravel_rust_mcp_access::McpHolder for User {
+#     type Area = Area;
+#     fn holder_name(&self) -> String {
+#         self.name.clone()
+#     }
+#     async fn may_use_mcp(&self) -> laravel::Result<bool> {
+#         Ok(true)
+#     }
+#     async fn may_reach(&self, _: Area, _: laravel_rust_mcp_access::Reach<'_>) -> laravel::Result<bool> {
+#         Ok(true)
+#     }
+# }
+# fn tools() -> Vec<std::sync::Arc<dyn laravel_rust_mcp_access::Tool<User>>> { Vec::new() }
+# fn main() {}
+```
+
+The entrance speaks the protocol as `/mcp` does, answers the same hosts and origins, takes bodies of up to 256 KB and is
+gone while MCP is switched off. What differs:
+
+- **No challenge.** It never answers `401` and never sends `WWW-Authenticate`, as an MCP client that gets either starts
+  to sign in with OAuth: a request `caller` turns away gets `403` with a JSON-RPC error for its `id`, and a `401` that
+  the check itself fails with becomes an internal error, which is reported. A tool that writes, for a caller that only
+  reads, isn't offered; there is no step-up.
+- **Its own tools.** Only those of `tools()`, which may share types with `/mcp` but are listed apart; a tool of `/mcp` is
+  unknown here, and one of the entrance unknown at `/mcp` unless it is there too. A tool still works only in an area the
+  holder reaches through the agent, `may_reach(area, Reach::Agent(agent))`, and only reads where the area or the caller
+  only reads. `may_use_mcp` isn't asked: whether the holder may call at all is for `caller` to answer.
+- **Closed, with a reason.** A tool of the entrance the caller may not use now is missing from the list, and a call of it
+  answers with `closed(holder, area)` as the tool's error (`isError`), such as where to switch the area on; without it,
+  as for a tool that isn't there.
+- **Its own limit.** Each entrance counts apart from `/mcp` and the others, per session of the agent or, without one,
+  per holder: `LIMIT`, 50 a minute unless the entrance says otherwise. Over it, the answer is `200`, as such a client gives
+  up the connection on a `429`: a call of a tool gets the tool's error, any other request a JSON-RPC error, both saying
+  how many seconds to wait in `retryAfter`.
+- **The agent in the log.** Every call that writes is logged as `Origin::Agent`, with whom the agent acted for and its
+  session, each kept to its first 255 characters.
+
 # Tools
 
 A tool implements `Tool<User>`: its name (`area_action`), its area, its `Effect`, a description in the user's language,
@@ -781,9 +883,14 @@ A change a person makes in the browser to a holder who works only through tokens
 tells the whole story of that holder: `record_from_browser(&me, &holder, "service_accounts_update", arguments)` writes
 an entry made by `me`. Its arguments are kept as a tool's are, but with no schema to read, only the names of secrets
 count: keep any other secret out of them. Where an entry came from is its `origin()`: `Origin::Token` with the token's
-id and name, or `Origin::Browser` with who made it; `Origin::Unrecorded` is a change in the browser that 0.1 logged
-without who made it. Each is kept in columns of its own, and the table refuses an entry with both, or with only part of
-either, so no argument of a tool can pass for either.
+id and name, `Origin::Browser` with who made it, or `Origin::Agent` with whom an agent at one of the application's
+entrances acted for and its session; `Origin::Unrecorded` is a change in the browser that 0.1 logged without who made
+it. Each is kept in columns of its own, and the table refuses an entry with more than one, or with only part of one, so
+no argument of a tool can pass for another.
+
+A tool that only stores a suggestion for a person to confirm, rather than doing what was asked, calls
+`request.mark_as_suggested()`: its call is logged as `Outcome::Suggested` instead of `Outcome::Done`, and the pages show
+it as such.
 
 # Looking after tokens
 

@@ -18,6 +18,8 @@ const done: McpActionEntry = {
     via_browser: false,
     by: null,
     token: 'Laptop',
+    agent: null,
+    session: null,
     tool: 'users_update',
     arguments: { name: 'Nora', password: '[removed]' },
     outcome: 'done',
@@ -86,6 +88,16 @@ describe.each(['de', 'en'])('MCP actions (%s)', (locale) => {
         // And by whom, when the log says so.
         renderIn(<McpActionLog actions={[{ ...browser, by: 'Olga' }]} holders />);
         expect(screen.getByText(t('via_browser_by', { name: 'Olga' }))).toBeTruthy();
+    });
+
+    it('names the agent and its session where a token would be, and a suggestion as suggested', () => {
+        const agent: McpActionEntry = { ...done, id: 4, token: '', agent: 'job:42', session: 'support' };
+        const suggested: McpActionEntry = { ...agent, id: 5, agent: 'order:7', session: null, outcome: 'suggested' };
+        renderIn(<McpActionLog actions={[agent, suggested]} holders />);
+
+        expect(screen.getByText(t('via_agent_in', { principal: 'job:42', session: 'support' }))).toBeTruthy();
+        expect(screen.getByText(t('via_agent', { principal: 'order:7' }))).toBeTruthy();
+        expect(screen.getByText(t('outcomes.suggested'))).toBeTruthy();
     });
 
     it('names whose token it was among everyone’s, linking those still there', () => {

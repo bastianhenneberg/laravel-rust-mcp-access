@@ -23,6 +23,9 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 - **Tokens of [`laravel-rust-api-tokens`](https://crates.io/crates/laravel-rust-api-tokens)**: hashed, with an expiry
   and limits on guessing. Agents can also sign in through
   [`laravel-rust-oauth`](https://crates.io/crates/laravel-rust-oauth) instead of copying a token.
+- **Entrances for callers you check yourself**, such as the agents of a server you trust that sign each request: an
+  endpoint of its own beside `/mcp`, with its own tools and limit, that never asks a client to sign in with OAuth and
+  logs whom each agent acted for.
 - **The endpoint checks the host**, so a page on another site that points its name at the server is refused.
 - **Protocol versions** 2026-07-28, 2025-11-25 and 2025-06-18, over Streamable HTTP without sessions.
 - **Pages** for everyone's tokens, the log and the switches, for Inertia and React with the `ui` feature; without it,

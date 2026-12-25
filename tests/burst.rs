@@ -1,5 +1,6 @@
 //! Tokens sent at once, counted by the queries they cost. Its own binary, as `db::listen` hears every query.
 
+#[expect(dead_code, reason = "the shared test application; this binary takes only part of it")]
 mod common;
 
 use std::future;
@@ -9,8 +10,10 @@ use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use common::{Area, Overseers, SLOW_LOOKUP_WAITS, User};
+use laravel::http::middleware::Timeout;
 use laravel::task;
 use laravel::testing::prelude::*;
+use laravel_rust_api_tokens::ApiTokensServiceProvider;
 use laravel_rust_mcp_access::Access;
 
 async fn ping(app: &Application, plain: &str) -> u16 {
@@ -54,14 +57,29 @@ fn count_lookups() -> Arc<AtomicUsize> {
 /// queries one after another, and a crowd of hundreds ran into the application's timeout on slow machines.
 const LOOKUPS_AT_ONCE: u32 = 40;
 
-fn few_lookups_at_once() -> Application {
-    common::configure_tokens(
+/// How long a request of a crowd may take: each waits for the queries of those before it, on the test's one connection,
+/// and on a machine under heavy load that took longer than the framework's 30 seconds.
+fn unhurried(tokens: ApiTokensServiceProvider) -> Application {
+    common::configure_within(
         |provider| provider.administered_by(Overseers),
+        tokens,
+        common::usual_tools,
+        Some(Timeout::after(2.minutes())),
+    )
+    .refresh_database()
+    .create()
+}
+
+fn few_lookups_at_once() -> Application {
+    unhurried(
         common::api_tokens()
             .accept_tokens_without_checksum()
             .max_lookups_at_once(LOOKUPS_AT_ONCE),
     )
-    .create()
+}
+
+fn usual_tokens() -> Application {
+    unhurried(common::api_tokens())
 }
 
 #[laravel::test(app = few_lookups_at_once)]
@@ -130,7 +148,7 @@ async fn guesses_trickling_in_a_few_at_a_time_stay_within_the_limit_over_time(ap
     Ok(())
 }
 
-#[laravel::test(app = common::create)]
+#[laravel::test(app = usual_tokens)]
 async fn working_tokens_sent_at_once_from_one_address_all_get_in(app: Application) -> laravel::Result<()> {
     let mut tokens = Vec::new();
     for n in 0..9 {

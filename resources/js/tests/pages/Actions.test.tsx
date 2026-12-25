@@ -23,6 +23,8 @@ describe.each(['de', 'en'])('Actions (%s)', (locale) => {
                             via_browser: false,
                             by: null,
                             token: 'Laptop',
+                            agent: null,
+                            session: null,
                             tool: 'notes_add',
                             arguments: {},
                             outcome: 'done',

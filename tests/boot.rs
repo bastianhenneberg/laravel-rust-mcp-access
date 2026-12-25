@@ -1,9 +1,12 @@
 // What the application declares is checked when it boots: an area declared twice stops it with the area's name.
+#[expect(dead_code, reason = "the shared test application; this binary takes only part of it")]
+mod common;
+
 use std::sync::Arc;
 
 use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::{Ability, HasApiTokens};
-use laravel_rust_mcp_access::{McpAccessServiceProvider, McpArea, McpHolder, Reach, Tool};
+use laravel_rust_mcp_access::{Caller, McpAccessServiceProvider, McpArea, McpEntrance, McpHolder, Reach, Tool};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Twice {
@@ -75,6 +78,44 @@ async fn an_area_declared_twice_stops_the_boot_with_its_name() -> laravel::Resul
         format!("{failed:#}").contains("The MCP area `notes` is declared twice."),
         "{failed:#}"
     );
+
+    Ok(())
+}
+
+/// An entrance of the tests' holders whose one tool is listed twice.
+struct Doubled;
+
+impl McpEntrance for Doubled {
+    type Holder = common::User;
+
+    const NAME: &'static str = "doubled";
+
+    fn tools() -> Vec<Arc<dyn Tool<common::User>>> {
+        vec![Arc::new(common::ListNotes), Arc::new(common::ListNotes)]
+    }
+
+    fn caller(_: &Request) -> impl Future<Output = laravel::Result<Option<Caller<common::User>>>> + Send {
+        std::future::ready(Ok(None))
+    }
+}
+
+#[laravel::test]
+async fn an_entrance_opened_twice_or_with_a_tool_twice_stops_the_boot_with_its_name() -> laravel::Result<()> {
+    for (provider, error) in [
+        (
+            (|provider| provider.entrance::<common::Agents>())
+                as fn(McpAccessServiceProvider<common::User>) -> McpAccessServiceProvider<common::User>,
+            "The MCP entrance `agents` is opened twice.",
+        ),
+        (
+            |provider| provider.entrance::<Doubled>(),
+            "The MCP tool `notes_list` is declared twice for the entrance `doubled`.",
+        ),
+    ] {
+        let failed = common::configure_with(provider).create().boot().await.unwrap_err();
+
+        assert!(format!("{failed:#}").contains(error), "{failed:#}");
+    }
 
     Ok(())
 }

@@ -140,7 +140,12 @@ pub struct ListedAction {
     via_browser: bool,
     /// Who did it in the browser.
     by: Option<String>,
+    /// The token it came with, by the name it had then; empty for one made in the browser or by an agent.
     token: String,
+    /// Whom the agent acted for, when an agent did it through an entrance of the application.
+    agent: Option<String>,
+    /// The agent's session, if it named one.
+    session: Option<String>,
     tool: String,
     arguments: Value,
     outcome: Outcome,
@@ -161,10 +166,18 @@ impl ListedAction {
         holder_kind: Option<String>,
         by: &HashMap<Holder, String>,
     ) -> Self {
+        let (mut agent, mut session) = (None, None);
         let (via_browser, by, token) = match action.origin() {
             Origin::Token { name, .. } => (false, None, name),
             Origin::Browser { by: holder, name } => {
                 (true, Some(by.get(&holder).cloned().unwrap_or(name)), String::new())
+            }
+            Origin::Agent {
+                principal,
+                session: in_session,
+            } => {
+                (agent, session) = (Some(principal), in_session);
+                (false, None, String::new())
             }
             Origin::Unrecorded => (true, None, String::new()),
         };
@@ -178,6 +191,8 @@ impl ListedAction {
             via_browser,
             by,
             token,
+            agent,
+            session,
             tool: action.tool,
             arguments: action.arguments.0,
             outcome: action.outcome,
@@ -301,7 +316,7 @@ async fn listed(
         .iter()
         .filter_map(|action| match action.origin() {
             Origin::Browser { by, .. } => Some(by),
-            Origin::Token { .. } | Origin::Unrecorded => None,
+            Origin::Token { .. } | Origin::Agent { .. } | Origin::Unrecorded => None,
         })
         .collect::<BTreeSet<_>>()
         .into_iter()

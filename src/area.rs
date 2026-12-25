@@ -5,6 +5,7 @@ use laravel::validation::InvalidInput;
 use laravel_rust_api_tokens::{Ability, ApiToken, HasApiTokens};
 use serde::{Deserialize, Serialize};
 
+use crate::entrance::Agent;
 use crate::notice::Notice;
 use crate::settings::McpSettings;
 
@@ -12,7 +13,7 @@ use crate::settings::McpSettings;
 ///
 /// Give it to the application's tokens through [`Access::ReadWrite`]; a holder whose
 /// [`may_grant`](HasApiTokens::may_grant) refuses it can only issue tokens that read, and their tokens stop writing.
-pub const WRITE: Ability = Ability::new("mcp:write", "mcp-access.tokens.write");
+pub const WRITE: Ability = Ability::new("mcp:write", "Change things through MCP");
 
 /// How far a token may act within its areas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -245,6 +246,9 @@ pub enum Reach<'a> {
     Granting,
     /// Through this token, which a request came with.
     Through(&'a ApiToken),
+    /// Through this agent, which called through one of the application's [entrances](crate::McpEntrance) as the
+    /// holder, such as while the holder lets agents into the area.
+    Agent(&'a Agent),
 }
 
 /// Whoever holds tokens, as far as MCP needs to know them beyond [`HasApiTokens`]: the application's users, and perhaps

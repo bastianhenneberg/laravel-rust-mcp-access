@@ -24,8 +24,9 @@ use rmcp::model::{
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::area::{McpArea, McpHolder, WRITE};
+use crate::area::{Access, McpArea, McpHolder, Reach, WRITE};
 use crate::audit::{self, Outcome, SecretFields};
+use crate::entrance::{Agent, Caller, EntranceTools, McpEntrance};
 use crate::host::{Refused, TrustedHosts};
 use crate::notice::Notice;
 use crate::oversight::Holder;
@@ -33,6 +34,16 @@ use crate::resource::{self, AuthorizationServer, challenge, insufficient_scope};
 use crate::settings::{AreaState, McpSettings};
 use crate::token::{self, Client};
 use crate::tool::{McpRequest, Tool, Tools};
+
+/// How many requests a token holder may send to `/mcp`, as [`McpAccessServiceProvider::limit`](crate::McpAccessServiceProvider::limit) sets it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TokenLimit(pub(crate) Limit);
+
+impl Default for TokenLimit {
+    fn default() -> Self {
+        Self(Limit::per_minute(50))
+    }
+}
 
 /// The versions that carry their version in every request, in order of preference.
 const STATELESS: [ProtocolVersion; 1] = [ProtocolVersion::V_2026_07_28];
@@ -57,13 +68,7 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
     read: Result<Request, laravel::Error>,
 ) -> laravel::Result<Response> {
     let (request, message) = received(&parts, read)?;
-    // Answered before the session reads the message: only an id the protocol allows is sent back, as the session does.
-    let id = message
-        .as_ref()
-        .and_then(|message| message.get("id"))
-        .filter(|id| RequestId::deserialize(*id).is_ok())
-        .cloned()
-        .unwrap_or_default();
+    let id = id_of(message.as_ref());
     if let Some(refusal) = refusal(&request, &id).await? {
         return Ok(refusal);
     }
@@ -80,7 +85,8 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
     if !user.may_use_mcp().await? {
         return Err(challenge::<U::Area>(Rejection::Invalid, &server, &base));
     }
-    if let Err(limited) = rate_limit::attempt(&format!("mcp:{}", Holder::of(&user)?), Limit::per_minute(50)).await? {
+    let limit = laravel::resolve::<TokenLimit>().await?.0;
+    if let Err(limited) = rate_limit::attempt(&format!("mcp:{}", Holder::of(&user)?), limit).await? {
         let answer = async { throttled(&limited, &id, |notice| user.translate(notice)) };
         return Ok(user.speaking(answer).await);
     }
@@ -95,31 +101,107 @@ pub(crate) async fn serve<U: McpHolder + 'static>(
     let switched_off = switched_off(&tools).await?;
 
     // Asking the holder costs the application a query, so only the methods that offer tools ask.
-    let offers_tools = matches!(
-        message
-            .as_ref()
-            .and_then(|message| message.get("method"))
-            .and_then(Value::as_str),
-        Some("tools/list" | "tools/call")
-    );
-    let may_step_up = offers_tools
+    let may_step_up = offers_tools(message.as_ref())
         && !token.can(WRITE)
         && resource::may_step_up(&token, &server, &base)
         && user.may_grant(&WRITE).await?;
 
     let session = Session {
-        may_step_up,
-        base,
+        writes: token.can(WRITE),
+        step_up: may_step_up.then_some(base),
         user,
         reached,
         switched_off,
         settings: McpSettings::current().await?,
-        tools,
+        tools: &tools,
+        closed: |_, _| None,
         secrets: laravel::resolve::<SecretFields>().await?,
-        request: McpRequest::new(parts, token),
+        request: McpRequest::through_token(parts, token),
     };
 
     Ok(session.user.speaking(session.respond(&request, message)).await)
+}
+
+/// Answers every MCP request at the route [`entrance_routes`](crate::entrance_routes) gives the entrance `E`: as
+/// [`serve`], for the caller `E` checked, and never with `401` or `WWW-Authenticate`.
+pub(crate) async fn serve_entrance<E: McpEntrance>(
+    parts: Parts,
+    read: Result<Request, laravel::Error>,
+) -> laravel::Result<Response> {
+    let (request, message) = received(&parts, read)?;
+    let id = id_of(message.as_ref());
+    if let Some(refusal) = refusal(&request, &id).await? {
+        return Ok(refusal);
+    }
+
+    let Some(Caller { holder, agent, access }) = E::caller(&request).await.map_err(without_challenge)? else {
+        return Ok(turned_away(&id, "The caller isn't allowed here."));
+    };
+    let counted = agent.session().map_or_else(
+        || Holder::of(&holder).map(|holder| holder.to_string()),
+        |session| Ok(format!("session:{session}")),
+    )?;
+    if let Err(limited) = rate_limit::attempt(&format!("mcp:{}:{counted}", E::NAME), E::LIMIT).await? {
+        let answer = async {
+            slowed_down(&limited, &request, message.as_ref(), &id, |notice| {
+                holder.translate(notice)
+            })
+        };
+        return Ok(holder.speaking(answer).await);
+    }
+    feature::all().await?;
+
+    let reached = reached_by(&holder, &agent).await?;
+    let tools = laravel::resolve::<EntranceTools<E>>()
+        .await
+        .map_err(without_challenge)?;
+    let switched_off = switched_off(&tools.tools).await?;
+
+    let session = Session {
+        writes: access == Access::ReadWrite,
+        step_up: None,
+        user: holder,
+        reached,
+        switched_off,
+        settings: McpSettings::current().await?,
+        tools: &tools.tools,
+        closed: E::closed,
+        secrets: laravel::resolve::<SecretFields>().await?,
+        request: McpRequest::from_agent(parts, agent),
+    };
+
+    Ok(session.user.speaking(session.respond(&request, message)).await)
+}
+
+/// `error`, as an entrance answers it: a `401` there would have the client sign in with OAuth, so it is reported as the
+/// internal error it is.
+fn without_challenge(error: laravel::Error) -> laravel::Error {
+    if error.status() == StatusCode::UNAUTHORIZED {
+        laravel::report(error);
+        return laravel::abort(500);
+    }
+
+    error
+}
+
+/// The request's id, read before the session reads the message: only an id the protocol allows is sent back, as the
+/// session does.
+fn id_of(message: Option<&Value>) -> Value {
+    message
+        .and_then(|message| message.get("id"))
+        .filter(|id| RequestId::deserialize(*id).is_ok())
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Whether the message asks for the tools or calls one.
+fn offers_tools(message: Option<&Value>) -> bool {
+    matches!(
+        message
+            .and_then(|message| message.get("method"))
+            .and_then(Value::as_str),
+        Some("tools/list" | "tools/call")
+    )
 }
 
 /// The request and its message: a body that isn't JSON is the protocol's parse error, which the framework would answer
@@ -178,6 +260,18 @@ async fn reached<U: McpHolder>(user: &U, token: &ApiToken) -> laravel::Result<Ve
     Ok(reached)
 }
 
+/// The areas the holder reaches through `agent`, whether switched on or not.
+async fn reached_by<U: McpHolder>(holder: &U, agent: &Agent) -> laravel::Result<Vec<U::Area>> {
+    let mut reached = Vec::new();
+    for &area in U::Area::ALL {
+        if holder.may_reach(area, Reach::Agent(agent)).await? {
+            reached.push(area);
+        }
+    }
+
+    Ok(reached)
+}
+
 /// The tools that aren't there right now, by name.
 async fn switched_off<U: McpHolder>(tools: &Tools<U>) -> laravel::Result<Vec<&'static str>> {
     let mut switched_off = Vec::new();
@@ -190,24 +284,26 @@ async fn switched_off<U: McpHolder>(tools: &Tools<U>) -> laravel::Result<Vec<&'s
     Ok(switched_off)
 }
 
-struct Session<U: McpHolder + 'static> {
+struct Session<'a, U: McpHolder + 'static> {
     user: U,
-    /// The areas the token reaches, whether switched on or not.
+    /// The areas the token or the agent reaches, whether switched on or not.
     reached: Vec<U::Area>,
-    /// Whether the token only reads but its client may sign in again to write, so the tools that write are offered
-    /// and calling one asks for [`WRITE`].
-    may_step_up: bool,
-    /// Where the endpoint is for this request, as [`AuthorizationServer::base`] says.
-    base: String,
+    /// Whether the token or the agent may write.
+    writes: bool,
+    /// Where the endpoint is for this request, as [`AuthorizationServer::base`] says, when the token only reads but its
+    /// client may sign in again to write: the tools that write are offered then, and calling one asks for [`WRITE`].
+    step_up: Option<String>,
     /// The tools that aren't there right now, by name.
     switched_off: Vec<&'static str>,
     settings: McpSettings,
-    tools: Inject<Tools<U>>,
+    tools: &'a Tools<U>,
+    /// What a caller reads who calls one of [`tools`](Self::tools) it may not use now, as [`McpEntrance::closed`] says.
+    closed: fn(&U, U::Area) -> Option<String>,
     secrets: Inject<SecretFields>,
     request: McpRequest,
 }
 
-impl<U: McpHolder + 'static> Session<U> {
+impl<U: McpHolder + 'static> Session<'_, U> {
     async fn respond(&self, request: &Request, message: Option<Value>) -> Response {
         let Some(message) = message else {
             return error(
@@ -255,12 +351,7 @@ impl<U: McpHolder + 'static> Session<U> {
 
         match answer {
             Ok(result) => success(stateless, &id, result),
-            Err(Unanswered::NeedsWrite) => error(
-                StatusCode::FORBIDDEN,
-                &id,
-                &ErrorData::new(ErrorCode(REFUSED), self.user.translate(Notice::NeedsWrite), None),
-            )
-            .with_header(WWW_AUTHENTICATE, insufficient_scope(self.request.token(), &self.base)),
+            Err(Unanswered::NeedsWrite) => self.needs_write(&id),
             Err(Unanswered::Error(data)) if stateless && data.code == ErrorCode::METHOD_NOT_FOUND => {
                 error(StatusCode::NOT_FOUND, &id, &data)
             }
@@ -268,11 +359,26 @@ impl<U: McpHolder + 'static> Session<U> {
         }
     }
 
-    /// The tools this token may use: within its areas, which its holder may still reach and grant and which are
-    /// switched on, and only reading unless the area is fully on and the token may write, or may
-    /// [step up](Self::may_step_up).
+    /// The `403` for a tool that writes, called with a token that only reads, with the scope its client asks for when
+    /// it signs in again (MCP authorization, step-up).
+    fn needs_write(&self, id: &Value) -> Response {
+        let refused = error(
+            StatusCode::FORBIDDEN,
+            id,
+            &ErrorData::new(ErrorCode(REFUSED), self.user.translate(Notice::NeedsWrite), None),
+        );
+
+        match (&self.step_up, self.request.token()) {
+            (Some(base), Some(token)) => refused.with_header(WWW_AUTHENTICATE, insufficient_scope(token, base)),
+            _ => refused,
+        }
+    }
+
+    /// The tools this token or agent may use: within its areas, which its holder may still reach (and for a token
+    /// grant) and which are switched on, and only reading unless the area is fully on and it may write, or may
+    /// [step up](Self::step_up).
     fn usable(&self) -> Vec<&Arc<dyn Tool<U>>> {
-        let writes = self.request.token().can(WRITE) || self.may_step_up;
+        let writes = self.writes || self.step_up.is_some();
         let reached: Vec<(U::Area, bool)> = self
             .reached
             .iter()
@@ -315,11 +421,19 @@ impl<U: McpHolder + 'static> Session<U> {
             serde_json::from_value(params).map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
         let name = called.name.as_ref();
         let arguments = called.arguments.map_or(Value::Null, Value::Object);
-        // A tool this token may not use answers like one that doesn't exist.
+        // A tool this token may not use answers like one that doesn't exist, unless the entrance says it is closed.
         let Some(tool) = self.usable().into_iter().find(|tool| tool.name() == name) else {
-            return Err(ErrorData::invalid_params(format!("Unknown tool: {name}"), None).into());
+            let closed = self
+                .tools
+                .iter()
+                .find(|tool| tool.name() == name)
+                .and_then(|tool| (self.closed)(&self.user, tool.area()));
+            return match closed {
+                Some(text) => Ok(to_value(&CallToolResult::error(vec![ContentBlock::text(text)]))),
+                None => Err(ErrorData::invalid_params(format!("Unknown tool: {name}"), None).into()),
+            };
         };
-        if tool.effect().writes() && self.request.token().cant(WRITE) {
+        if tool.effect().writes() && !self.writes {
             tracing::info!(tool = name, "an MCP client is asked to sign in again to allow writing");
             return Err(Unanswered::NeedsWrite);
         }
@@ -346,9 +460,17 @@ impl<U: McpHolder + 'static> Session<U> {
         // database ends the transaction for a conflict with another, as a tool's own retries can't inside this one.
         let mut pauses = PAUSES.into_iter();
         let done = loop {
+            self.request.forget_suggested();
             let done = db::transaction(async |_| {
                 let value = tool.call(&self.user, arguments.clone(), &self.request).await?;
-                audit::record(&self.user, self.request.token(), name, &logged, Outcome::Done).await?;
+                audit::record(
+                    &self.user,
+                    &self.request,
+                    name,
+                    &logged,
+                    self.request.outcome_when_done(),
+                )
+                .await?;
                 Ok(value)
             })
             .await;
@@ -362,7 +484,7 @@ impl<U: McpHolder + 'static> Session<U> {
         if failed {
             // In a transaction, as the database runs a single write again when the connection breaks after it: the log
             // would hold the call twice.
-            db::transaction(async |_| audit::record(&self.user, self.request.token(), name, &logged, outcome).await)
+            db::transaction(async |_| audit::record(&self.user, &self.request, name, &logged, outcome).await)
                 .await
                 .map_err(internal)?;
         }
@@ -560,8 +682,10 @@ fn is_stateless(request: &Request, method: &str, params: &Value) -> Result<bool,
                 Err(missing_meta(VERSION_META))
             }
             Some(header) => Err(unsupported_version(header)),
-            None if method == "initialize" => Ok(false),
-            None => Err(header_mismatch("The MCP-Protocol-Version header is missing.")),
+            // A client that leaves the header out after `initialize` speaks the oldest version the server knows: the
+            // specification of 2025-06-18 has a server assume a version then, and this one keeps no session to know
+            // the one agreed on.
+            None => Ok(false),
         };
     };
     let asked = asked.as_str().unwrap_or_default();
@@ -730,6 +854,34 @@ fn throttled(limited: &TooManyAttempts, id: &Value, translate: impl Fn(Notice) -
         .with_header("x-ratelimit-limit", limited.limit())
         .with_header("x-ratelimit-remaining", 0)
         .with_header("x-ratelimit-reset", reset)
+}
+
+/// A request over an entrance's limit, answered with `200`, as a client of an entrance gives up the connection on a `429`:
+/// a call of a tool as the tool's error (`isError`), any other request as the JSON-RPC error for `id`, both saying how
+/// long to wait.
+fn slowed_down(
+    limited: &TooManyAttempts,
+    request: &Request,
+    message: Option<&Value>,
+    id: &Value,
+    translate: impl Fn(Notice) -> String,
+) -> Response {
+    let seconds = seconds_to_wait(limited);
+    let text = waiting(Some(seconds), translate);
+    let retry_after = serde_json::json!({ "retryAfter": seconds });
+    let Some(message) = message.filter(|message| message.get("method") == Some(&Value::from("tools/call"))) else {
+        return error(
+            StatusCode::OK,
+            id,
+            &ErrorData::new(ErrorCode(REFUSED), text, Some(retry_after)),
+        );
+    };
+
+    let params = message.get("params").cloned().unwrap_or(Value::Null);
+    let stateless = is_stateless(request, "tools/call", &params).unwrap_or(false);
+    let mut result = CallToolResult::error(vec![ContentBlock::text(text)]);
+    result.structured_content = Some(retry_after);
+    success(stateless, id, to_value(&result))
 }
 
 /// The answer to the API tokens' `429` as the JSON-RPC error for `id`, or none for any other error of theirs.
