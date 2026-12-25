@@ -155,11 +155,8 @@ pub(crate) async fn serve_entrance<E: McpEntrance>(
         answer_caller::<E>(parts, request, Arc::clone(&known)),
     ))
     .await;
-    let late = |text: fn(&Known) -> &str| match known.get() {
-        Some(known) => Ok(known.late(text(known), None)),
-        None => Ok(turned_away(&Value::Null, CALLER_REFUSED)),
-    };
-
+    // Before the caller is known, a request that takes too long or panics is turned away like any unknown one.
+    let known = known.get();
     match answered {
         Ok(Ok(answered)) => answered,
         Ok(Err(_)) => {
@@ -168,14 +165,20 @@ pub(crate) async fn serve_entrance<E: McpEntrance>(
                 seconds = E::TIME_LIMIT.as_secs_f64(),
                 "an MCP request at an entrance took longer than its time limit"
             );
-            late(|known| &known.took_too_long)
+            Ok(known.map_or_else(
+                || turned_away(&Value::Null, CALLER_REFUSED),
+                |known| known.late(&known.took_too_long, None),
+            ))
         }
         Err(panicked) => {
             laravel::report(laravel::Error::msg(format!(
                 "an MCP request at the entrance `{}` panicked: {panicked}",
                 E::NAME
             )));
-            late(|known| &known.failed)
+            Ok(known.map_or_else(
+                || turned_away(&Value::Null, CALLER_REFUSED),
+                |known| known.late(&known.failed, None),
+            ))
         }
     }
 }
@@ -245,15 +248,15 @@ async fn answer_caller<E: McpEntrance>(
         is_stateless(&request, "tools/call", &params).unwrap_or(false)
     };
     let holder = &caller.holder;
-    let words = holder
+    let (took_too_long, failed) = holder
         .speaking(async { (holder.translate(Notice::TookTooLong), holder.translate(Notice::Failed)) })
         .await;
     let known = known.get_or_init(|| Known {
         id: id_of(message.as_ref()),
         calls_a_tool,
         stateless,
-        took_too_long: words.0,
-        failed: words.1,
+        took_too_long,
+        failed,
     });
 
     match serve_caller::<E>(parts, &request, message, caller, known).await {
@@ -808,8 +811,8 @@ fn is_stateless(request: &Request, method: &str, params: &Value) -> Result<bool,
             }
             Some(header) => Err(unsupported_version(header)),
             // A client that leaves the header out after `initialize` speaks the oldest version the server knows: the
-            // specification of 2025-06-18 has a server assume a version then, and this one keeps no session to know
-            // the one agreed on.
+            // specification of 2025-06-18 has a server assume 2025-03-26 then, which this one doesn't speak, and it
+            // keeps no session to know the one agreed on.
             None => Ok(false),
         };
     };

@@ -166,20 +166,17 @@ impl ListedAction {
         holder_kind: Option<String>,
         by: &HashMap<Holder, String>,
     ) -> Self {
-        let (mut agent, mut session) = (None, None);
-        let (via_browser, by, token) = match action.origin() {
-            Origin::Token { name, .. } => (false, None, name),
-            Origin::Browser { by: holder, name } => {
-                (true, Some(by.get(&holder).cloned().unwrap_or(name)), String::new())
-            }
-            Origin::Agent {
-                principal,
-                session: in_session,
-            } => {
-                (agent, session) = (Some(principal), in_session);
-                (false, None, String::new())
-            }
-            Origin::Unrecorded => (true, None, String::new()),
+        let (via_browser, by, token, agent, session) = match action.origin() {
+            Origin::Token { name, .. } => (false, None, name, None, None),
+            Origin::Browser { by: holder, name } => (
+                true,
+                Some(by.get(&holder).cloned().unwrap_or(name)),
+                String::new(),
+                None,
+                None,
+            ),
+            Origin::Agent { principal, session } => (false, None, String::new(), Some(principal), session),
+            Origin::Unrecorded => (true, None, String::new(), None, None),
         };
 
         Self {

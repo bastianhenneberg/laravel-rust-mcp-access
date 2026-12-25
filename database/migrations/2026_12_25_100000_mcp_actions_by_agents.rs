@@ -2,7 +2,7 @@ use laravel::db::schema::Blueprint;
 use laravel::db::{Driver, Transaction, col};
 
 // A call through one of the application's entrances comes from an agent, not a token: the log keeps whom it acted for
-// and in which session...
+// and in which session.
 pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .alter("mcp_actions", |table| {

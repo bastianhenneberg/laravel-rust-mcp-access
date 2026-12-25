@@ -562,7 +562,7 @@ checked by the rules of its version:
   and not past the moment (`ttlMs: 0`, `cacheScope: "private"`), because the areas and switches decide what is in it.
 - 2025-11-25 and 2025-06-18 begin with `initialize`; every request after it names its version in `MCP-Protocol-Version`.
   One that leaves the header out is answered in 2025-06-18, the oldest version the server speaks: the specification has
-  a server assume a version then, and this one keeps no session to know the one agreed on.
+  a server assume 2025-03-26 then, which this one doesn't speak, and it keeps no session to know the one agreed on.
 - A version the server doesn't speak gets `400` with `-32022`, the versions it speaks and the one requested. A body that
   isn't JSON gets `400` with `-32700`.
 

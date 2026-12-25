@@ -666,3 +666,77 @@ async fn the_entrance_takes_no_other_method_and_answers_only_its_hosts(app: Appl
 
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn a_new_mcp_session_id_each_time_still_reaches_the_limit(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    for attempt in 0..5 {
+        let answered = app
+            .post("/agents/mcp")
+            .header("x-agent", ADA)
+            .header("mcp-protocol-version", "2025-06-18")
+            .header("mcp-session-id", format!("chosen-{attempt}"))
+            .json(json!({ "jsonrpc": "2.0", "id": 7, "method": "ping" }))
+            .await;
+        answered.assert_ok();
+        if attempt == 4 {
+            answered.assert_json(json!({ "id": 7, "error": { "code": -32000 } }));
+        } else {
+            answered.assert_json(json!({ "id": 7, "result": {} }));
+        }
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn while_switched_off_an_unknown_caller_with_a_wrong_body_gets_only_403(app: Application) -> laravel::Result<()> {
+    feature::deactivate(laravel_rust_mcp_access::endpoint).await?;
+
+    let requests = vec![
+        app.post("/agents/mcp")
+            .header("content-type", "application/json")
+            .body("{ not json"),
+        app.post("/agents/mcp")
+            .json(json!([{ "jsonrpc": "2.0", "id": 1, "method": "ping" }])),
+        app.post("/agents/mcp")
+            .header("x-agent", "Nobody;person;;rw")
+            .header("mcp-protocol-version", "1999-01-01")
+            .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" })),
+        app.post("/agents/mcp")
+            .header("content-type", "text/plain")
+            .body([0xff_u8, 0xfe, 0x00].to_vec()),
+    ];
+    for request in requests {
+        request
+            .await
+            .assert_forbidden()
+            .assert_header_missing("www-authenticate")
+            .assert_json(json!({ "id": null, "error": { "code": -32000 } }));
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_batch_of_a_known_caller_runs_nothing(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let call = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": { "name": "notes_add", "arguments": { "body": "Milk" } },
+    });
+
+    app.post("/agents/mcp")
+        .header("x-agent", ADA)
+        .header("mcp-protocol-version", "2025-06-18")
+        .json(json!([call.clone(), call]))
+        .await
+        .assert_status(400);
+    assert_eq!(Note::query().count().await?, 0);
+    assert_eq!(McpAction::query().count().await?, 0);
+
+    Ok(())
+}

@@ -885,7 +885,8 @@ pub fn configure_within(
             providers.add(answer(
                 McpAccessServiceProvider::new(tools())
                     .entrance::<Agents>()
-                    .entrance::<Hasty>(),
+                    .entrance::<Hasty>()
+                    .entrance::<Racers>(),
             ));
             #[cfg(feature = "ui")]
             providers.add(laravel_rust_wayfinder::WayfinderServiceProvider::new());
@@ -896,6 +897,7 @@ pub fn configure_within(
                     laravel_rust_mcp_access::routes::<User>(route);
                     laravel_rust_mcp_access::entrance_routes::<Agents>(route, "/agents/mcp");
                     laravel_rust_mcp_access::entrance_routes::<Hasty>(route, "/hasty/mcp");
+                    laravel_rust_mcp_access::entrance_routes::<Racers>(route, "/racers/mcp");
                 })
                 .api_prefix("");
             routing.web(|route| {
@@ -925,4 +927,30 @@ pub fn configure_within(
 
 pub fn create() -> Application {
     configure().create()
+}
+
+/// The tools of the entrance at `/racers/mcp`, as a test binary sets them before its application starts: none unless
+/// it does.
+pub static RACERS_TOOLS: std::sync::OnceLock<ToolSet> = std::sync::OnceLock::new();
+
+/// The tools of an entrance or `/mcp`, as a function that makes them.
+pub type ToolSet = fn() -> Vec<Arc<dyn Tool<User>>>;
+
+/// An entrance whose tools a test binary chooses, at `/racers/mcp`: callers as for [`Agents`], and a limit no race
+/// reaches.
+pub struct Racers;
+
+impl McpEntrance for Racers {
+    type Holder = User;
+
+    const NAME: &'static str = "racers";
+    const LIMIT: Limit = Limit::per_minute(1000);
+
+    fn tools() -> Vec<Arc<dyn Tool<User>>> {
+        RACERS_TOOLS.get().map_or_else(Vec::new, |tools| tools())
+    }
+
+    async fn caller(request: &Request) -> laravel::Result<Option<Caller<User>>> {
+        Agents::caller(request).await
+    }
 }
