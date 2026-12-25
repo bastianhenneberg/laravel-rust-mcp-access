@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.14.3 – 2026-12-25
+
+### Added
+
+- `current_caller()` and `CurrentCaller`: who is calling over MCP in the current request, the token at `/mcp` or the
+  agent at an entrance, for code that gets only the account, such as the `may` of another package's holder; `None`
+  outside an MCP call, such as in the browser. Keep a super admin's powers from the agents that act as them with
+  `is_super_admin && !matches!(current_caller().await, Some(CurrentCaller::Agent(_)))`. A check of whether
+  `current_token()` is `None` gives them to agents as well, as an agent calls without a token (guide, "Who calls, for
+  code that gets only the account").
+
+### Fixed
+
+- On a narrow screen, the MCP log says for whom an agent acted, and in which session, as the wide screen does in the
+  column that is hidden there. It only said that an agent acted. Run `laravel mcp-access:ui` to update the page.
+
 ## 0.14.2 – 2026-12-25
 
 ### Fixed
