@@ -27,7 +27,9 @@ use crate::tool::{Tool, Tools};
 /// Its checks come in this order, so that a request the application doesn't let in learns nothing but `403`:
 ///
 /// 1. The framework refuses a body over 256 KiB with `413` before the route runs, a method other than `POST` with
-///    `405`.
+///    `405`. Its method spoofing for HTML forms also reads a form's body before the route, so a request sent as
+///    `application/x-www-form-urlencoded` or `multipart/form-data` may be refused there already: with `405`, `413`,
+///    `400` or `408`, never let in. Have the callers send `application/json`.
 /// 2. A host or an origin `/mcp` doesn't answer for gets `403`.
 /// 3. [`caller`](Self::caller) checks the request, before anything reads its body: one it turns away gets `403`, also
 ///    when its body isn't JSON, is a batch or names a version the server doesn't speak.

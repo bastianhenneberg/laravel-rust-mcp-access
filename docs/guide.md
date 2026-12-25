@@ -777,7 +777,11 @@ gone while MCP is switched off. What differs:
 - **The check first.** A request the application doesn't let in learns nothing but `403`, so the entrance checks in
   this order:
   1. The framework answers a body over 256 KB with `413` before the route runs, and a method other than `POST` with
-     `405`.
+     `405`. An entrance can't change what the framework does before the route: its `SpoofMethods`, which lets HTML
+     forms send `PUT` or `DELETE`, reads the body of a request sent as `application/x-www-form-urlencoded` or
+     `multipart/form-data`. Such a request may be refused there already, never let in: with `405` for a `_method` field,
+     `413` for too many fields, `400` for a form cut off, `408` for a body that doesn't arrive. Have the callers send
+     `application/json`, which reaches `caller` whatever the body holds.
   2. A host or an origin `/mcp` doesn't answer for gets `403`.
   3. `caller` checks the request before anything reads its body. A request it turns away gets `403` with a JSON-RPC
      error without an `id`, however its body is wrong: not JSON, a batch, a version the server doesn't speak, a header
