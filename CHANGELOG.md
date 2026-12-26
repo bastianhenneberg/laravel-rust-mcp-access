@@ -4,6 +4,44 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.15.0 – 2026-12-26
+
+The areas are the abilities of `laravel-rust-api-tokens` 0.10, whose label is a `Text`, which only `text!("…")`
+makes: a key by name doesn't compile, nor does a plain string.
+
+### Upgrading
+
+Raise this dependency to `0.15` together with `laravel-rust-api-tokens` 0.10 (see its CHANGELOG), and
+`laravel-rust-oauth` to 0.12 if you use it. With `ui`, run `laravel mcp-access:ui`, then `laravel wayfinder:generate`,
+as after every update. Wrap the label of each area's ability in `text!`, which `laravel-rust-api-tokens` re-exports:
+
+```rust,ignore
+// Before
+use laravel_rust_api_tokens::Ability;
+
+fn ability(self) -> Ability {
+    const NOTES: Ability = Ability::new("notes", "areas.notes").preselected();
+    NOTES
+}
+
+// After
+use laravel_rust_api_tokens::{Ability, text};
+
+fn ability(self) -> Ability {
+    const NOTES: Ability = Ability::new("notes", text!("Notes")).preselected();
+    NOTES
+}
+```
+
+A label that was a key of a translation becomes its English text; share the translation under that text with your
+pages. `WRITE.label()` is a `Text` now: `lang::get!(WRITE.label().english())` says it in the request's language.
+
+### Changed
+
+- `WRITE` is made with `text!("Change things through MCP")`.
+- `OfferedArea::label` is a `Text`, the area's label in English, where it was a `&'static str`; in Rust,
+  `label.english()` is that string. The pages get the same string as before.
+
 ## 0.14.3 – 2026-12-25
 
 ### Added

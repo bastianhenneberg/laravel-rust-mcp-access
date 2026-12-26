@@ -3,7 +3,7 @@
 - Rust 1.99 or newer
 - `laravel-rust` 0.5 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switches
   are kept
-- `laravel-rust-api-tokens` 0.9, set up as [its guide](https://docs.rs/laravel-rust-api-tokens) says, for the same
+- `laravel-rust-api-tokens` 0.10, set up as [its guide](https://docs.rs/laravel-rust-api-tokens) says, for the same
   holder type
 - With `ui`: `laravel-rust-wayfinder` 0.5 in the application, with its `WayfinderServiceProvider`, for the
   pages' types
@@ -40,7 +40,7 @@ ability, so a misspelled name stops the build:
 
 ```rust,no_run
 # use laravel::Application;
-use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider};
+use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, text};
 use laravel_rust_mcp_access::{McpAccessServiceProvider, McpArea};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,8 +54,8 @@ impl McpArea for Area {
 
     fn ability(self) -> Ability {
         // Ticked for a new token unless it is opt-in, as the administration is...
-        const NOTES: Ability = Ability::new("notes", "Notes").preselected();
-        const ADMIN: Ability = Ability::new("admin", "Administration");
+        const NOTES: Ability = Ability::new("notes", text!("Notes")).preselected();
+        const ADMIN: Ability = Ability::new("admin", text!("Administration"));
 
         match self {
             Area::Notes => NOTES,
@@ -123,9 +123,10 @@ Application::configure()
 ```
 
 `abilities::<Area>()` hands the API tokens every area and `WRITE` (`mcp:write`), which lets a token change things; add
-your application's own abilities next to them. The labels may be keys of your translations. `secret_fields(["iban"])`
-keeps more fields out of the log. How many tokens a holder may have, how long they work and how many guesses an address
-may make are the API tokens' settings. The application doesn't boot with two areas or two tools of one name.
+your application's own abilities next to them. A label is English text, `text!("…")`, which is also the key of its
+translation. `secret_fields(["iban"])` keeps more fields out of the log. How many tokens a holder may have, how long
+they work and how many guesses an address may make are the API tokens' settings. The application doesn't boot with two
+areas or two tools of one name.
 
 # 3. Connect users
 
@@ -183,7 +184,7 @@ impl McpHolder for User {
 # impl laravel_rust_mcp_access::McpArea for Area {
 #     const ALL: &'static [Self] = &[Area::Notes, Area::Admin];
 #     fn ability(self) -> laravel_rust_api_tokens::Ability {
-#         laravel_rust_api_tokens::Ability::new("notes", "Notes")
+#         laravel_rust_api_tokens::Ability::new("notes", laravel_rust_api_tokens::text!("Notes"))
 #     }
 # }
 # #[laravel::model::model]
@@ -224,7 +225,7 @@ administrator, which keeps out of the administration:
 # impl laravel_rust_mcp_access::McpArea for Area {
 #     const ALL: &'static [Self] = &[Area::Notes, Area::Admin];
 #     fn ability(self) -> laravel_rust_api_tokens::Ability {
-#         laravel_rust_api_tokens::Ability::new("notes", "Notes")
+#         laravel_rust_api_tokens::Ability::new("notes", laravel_rust_api_tokens::text!("Notes"))
 #     }
 # }
 # #[laravel::model::model]
@@ -342,7 +343,7 @@ their guard with them: `Authenticate`, and `404` for whoever your `McpAdministra
 # impl laravel_rust_mcp_access::McpArea for Area {
 #     const ALL: &'static [Self] = &[Area::Notes, Area::Admin];
 #     fn ability(self) -> laravel_rust_api_tokens::Ability {
-#         laravel_rust_api_tokens::Ability::new("notes", "Notes")
+#         laravel_rust_api_tokens::Ability::new("notes", laravel_rust_api_tokens::text!("Notes"))
 #     }
 # }
 # #[laravel::model::model]
@@ -406,7 +407,7 @@ McpAccessServiceProvider::<User>::new(tools()).administered_by(OwnTokens::<User>
 # impl laravel_rust_mcp_access::McpArea for Area {
 #     const ALL: &'static [Self] = &[Area::Notes, Area::Admin];
 #     fn ability(self) -> laravel_rust_api_tokens::Ability {
-#         laravel_rust_api_tokens::Ability::new("notes", "Notes")
+#         laravel_rust_api_tokens::Ability::new("notes", laravel_rust_api_tokens::text!("Notes"))
 #     }
 # }
 # #[laravel::model::model]
@@ -609,7 +610,7 @@ routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
 # impl laravel_rust_mcp_access::McpArea for Area {
 #     const ALL: &'static [Self] = &[Area::Notes, Area::Admin];
 #     fn ability(self) -> laravel_rust_api_tokens::Ability {
-#         laravel_rust_api_tokens::Ability::new("notes", "Notes")
+#         laravel_rust_api_tokens::Ability::new("notes", laravel_rust_api_tokens::text!("Notes"))
 #     }
 # }
 # #[laravel::model::model]
@@ -679,7 +680,7 @@ doesn't see the tools that write. The server's tokens are bound to the endpoint'
 `resource(issuer)` of `APP_URL`, whatever host a request names, and work nowhere else; the tokens people issue
 themselves keep working. Without `authorized_by` nothing of this exists.
 
-When the application is its own authorization server, as with laravel-rust-oauth 0.11 in the same application,
+When the application is its own authorization server, as with laravel-rust-oauth 0.12 in the same application,
 name it with `.authorized_here()` instead of `authorized_by`, and give that server `laravel_rust_mcp_access::resource`
 and the same hosts to trust:
 `OAuthServiceProvider::new::<User>(laravel_rust_mcp_access::resource).trust_hosts(["*.tenants.example"])` next to
@@ -721,7 +722,7 @@ routing
 # impl laravel_rust_mcp_access::McpArea for Area {
 #     const ALL: &'static [Self] = &[Area::Notes, Area::Admin];
 #     fn ability(self) -> laravel_rust_api_tokens::Ability {
-#         laravel_rust_api_tokens::Ability::new("notes", "Notes")
+#         laravel_rust_api_tokens::Ability::new("notes", laravel_rust_api_tokens::text!("Notes"))
 #     }
 # }
 # #[laravel::model::model]
@@ -995,7 +996,7 @@ impl McpAdministration for Administration {
 # impl laravel_rust_mcp_access::McpArea for Area {
 #     const ALL: &'static [Self] = &[Area::Notes, Area::Admin];
 #     fn ability(self) -> laravel_rust_api_tokens::Ability {
-#         laravel_rust_api_tokens::Ability::new("notes", "Notes")
+#         laravel_rust_api_tokens::Ability::new("notes", laravel_rust_api_tokens::text!("Notes"))
 #     }
 # }
 # #[laravel::model::model]
@@ -1155,7 +1156,7 @@ pub async fn store(auth: Auth<User>) -> laravel::Result<View> {
 # impl laravel_rust_mcp_access::McpArea for Area {
 #     const ALL: &'static [Self] = &[Area::Notes, Area::Admin];
 #     fn ability(self) -> laravel_rust_api_tokens::Ability {
-#         laravel_rust_api_tokens::Ability::new("notes", "Notes")
+#         laravel_rust_api_tokens::Ability::new("notes", laravel_rust_api_tokens::text!("Notes"))
 #     }
 # }
 # #[laravel::model::model]

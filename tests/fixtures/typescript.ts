@@ -56,7 +56,7 @@ export type McpArea = {
  */
 name: string, 
 /**
- * What people read on the page, or the key of its translation.
+ * What people read on the page, in English: the page translates it.
  */
 label: string, 
 /**

@@ -19,7 +19,7 @@ fn every_message_is_translated_into_german() {
         .split("pub const ")
         .skip(1)
         .map(|message| message.split('"').nth(1).expect("a message is one string"))
-        .chain([WRITE.label()])
+        .chain([WRITE.label().english()])
         .collect();
     let german: Map<String, Value> = serde_json::from_str(include_str!("../lang/de.json")).expect("valid JSON");
 
@@ -30,9 +30,9 @@ fn every_message_is_translated_into_german() {
 #[laravel::test(app = common::create)]
 fn the_label_of_writing_is_its_english_and_translated(_app: Application) {
     lang::set_locale("en");
-    assert_eq!(lang::get!(WRITE.label()), "Change things through MCP");
+    assert_eq!(lang::get!(WRITE.label().english()), "Change things through MCP");
     lang::set_locale("de");
-    assert_eq!(lang::get!(WRITE.label()), "Über MCP ändern");
+    assert_eq!(lang::get!(WRITE.label().english()), "Über MCP ändern");
 }
 
 #[laravel::test(app = common::create)]

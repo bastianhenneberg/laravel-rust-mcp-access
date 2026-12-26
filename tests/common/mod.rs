@@ -16,7 +16,7 @@ use laravel::view::Html;
 use std::collections::HashMap;
 
 use laravel::rate_limit::Limit;
-use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
+use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER, text};
 use laravel_rust_mcp_access::{
     Access, Agent, Asking, Called, CalledBy, Caller, CurrentCaller, Described, Effect, Holder, HolderIds,
     McpAccessServiceProvider, McpAdministration, McpArea, McpEntrance, McpHolder, McpRequest, NewToken, Notice, Reach,
@@ -32,8 +32,8 @@ pub enum Area {
     Admin,
 }
 
-pub const NOTES: Ability = Ability::new("notes", "Notes").preselected();
-pub const ADMIN: Ability = Ability::new("admin", "Administration");
+pub const NOTES: Ability = Ability::new("notes", text!("Notes")).preselected();
+pub const ADMIN: Ability = Ability::new("admin", text!("Administration"));
 
 impl McpArea for Area {
     const ALL: &'static [Self] = &[Area::Notes, Area::Admin];

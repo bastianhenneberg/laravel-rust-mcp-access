@@ -15,13 +15,13 @@ describe.each(['de', 'en'])('Settings (%s)', (locale) => {
         save.mockClear();
         vi.mocked(usePage).mockReturnValue({
             url: '/admin/mcp/settings',
-            props: { locale, translations: { app: { areas: { notes: 'Notizen / Notes' } } } },
+            props: { locale, translations: { Notes: 'Notizen / Notes' } },
         } as unknown as ReturnType<typeof usePage>);
         render(
             <Settings
                 enabled
                 areas={[
-                    { name: 'notes', label: 'app.areas.notes', state: 'on' },
+                    { name: 'notes', label: 'Notes', state: 'on' },
                     { name: 'admin', label: 'Administration', state: 'off' },
                 ]}
                 states={['on', 'read_only', 'off']}

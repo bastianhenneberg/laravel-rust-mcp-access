@@ -241,8 +241,8 @@ export function useTranslation() {
                 /:(\w+)/g,
                 (placeholder, name: string) => (Object.hasOwn(replace, name) ? String(replace[name]) : placeholder),
             ),
-        // An application declares its areas with a label that is either the text itself or the key of its
-        // translation.
+        // An application declares its areas with a label in English, which is also the key of its translation,
+        // so a label without a translation shows as it is.
         label: (label: string) => shared(translations, label) ?? label,
     };
 }

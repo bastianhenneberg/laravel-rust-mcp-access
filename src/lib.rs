@@ -316,7 +316,7 @@ impl<U: McpHolder + 'static> ServiceProvider for McpAccessServiceProvider<U> {
 /// # impl laravel_rust_mcp_access::McpArea for Area {
 /// #     const ALL: &'static [Self] = &[Area::Notes, Area::Admin];
 /// #     fn ability(self) -> laravel_rust_api_tokens::Ability {
-/// #         laravel_rust_api_tokens::Ability::new("notes", "Notes")
+/// #         laravel_rust_api_tokens::Ability::new("notes", laravel_rust_api_tokens::text!("Notes"))
 /// #     }
 /// # }
 /// # #[laravel::model::model]

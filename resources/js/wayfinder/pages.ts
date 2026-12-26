@@ -110,7 +110,7 @@ export type McpSwitchedArea = {
  */
 name: string, 
 /**
- * What the page calls it.
+ * What the page calls it, in English: the page translates it.
  */
 label: string, state: McpAreaState, };
 

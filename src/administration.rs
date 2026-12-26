@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use laravel::inertia;
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
+use laravel_rust_api_tokens::Text;
 use serde::Serialize;
 
 use crate::area::Areas;
@@ -33,8 +34,9 @@ struct Switches {
 struct SwitchedArea {
     /// The name the application declared it with, such as `notes`.
     name: &'static str,
-    /// What the page calls it.
-    label: &'static str,
+    /// What the page calls it, in English: the page translates it.
+    #[cfg_attr(feature = "typescript", ts(type = "string"))]
+    label: Text,
     state: AreaState,
 }
 

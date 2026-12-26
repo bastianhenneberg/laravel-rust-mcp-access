@@ -14,7 +14,7 @@ const token = {
     name: 'Claude Code Laptop',
     areas: [
         { name: 'notes', label: 'Notes' },
-        { name: 'contacts', label: 'crm.contacts' },
+        { name: 'contacts', label: 'Contacts' },
     ],
     access: 'read' as const,
     created_at: '2026-12-01T10:00:00Z',
@@ -49,7 +49,7 @@ describe.each(['de', 'en'])('MCP tokens (%s)', (locale) => {
 
     function renderSection(section: McpSection = mcp, flash: Record<string, unknown> = {}) {
         vi.mocked(usePage).mockReturnValue({
-            props: { locale, errors: {}, translations: { crm: { contacts: 'Kontakte' } } },
+            props: { locale, errors: {}, translations: { Contacts: 'Kontakte' } },
             flash,
         } as unknown as ReturnType<typeof usePage>);
         render(<McpTokensSection mcp={section} />, { wrapper: Ui });

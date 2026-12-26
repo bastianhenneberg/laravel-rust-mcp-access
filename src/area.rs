@@ -2,7 +2,7 @@ use std::fmt;
 
 use laravel::prelude::*;
 use laravel::validation::InvalidInput;
-use laravel_rust_api_tokens::{Ability, ApiToken, HasApiTokens};
+use laravel_rust_api_tokens::{Ability, ApiToken, HasApiTokens, Text, text};
 use serde::{Deserialize, Serialize};
 
 use crate::entrance::Agent;
@@ -13,7 +13,7 @@ use crate::settings::McpSettings;
 ///
 /// Give it to the application's tokens through [`Access::ReadWrite`]; a holder whose
 /// [`may_grant`](HasApiTokens::may_grant) refuses it can only issue tokens that read, and their tokens stop writing.
-pub const WRITE: Ability = Ability::new("mcp:write", "Change things through MCP");
+pub const WRITE: Ability = Ability::new("mcp:write", text!("Change things through MCP"));
 
 /// How far a token may act within its areas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
@@ -31,7 +31,7 @@ pub enum Access {
 /// part matches every one of them:
 ///
 /// ```
-/// use laravel_rust_api_tokens::Ability;
+/// use laravel_rust_api_tokens::{Ability, text};
 /// use laravel_rust_mcp_access::McpArea;
 ///
 /// #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -45,8 +45,8 @@ pub enum Access {
 ///     const ALL: &'static [Self] = &[Area::Notes, Area::Admin];
 ///
 ///     fn ability(self) -> Ability {
-///         const NOTES: Ability = Ability::new("notes", "Notes").preselected();
-///         const ADMIN: Ability = Ability::new("admin", "Administration");
+///         const NOTES: Ability = Ability::new("notes", text!("Notes")).preselected();
+///         const ADMIN: Ability = Ability::new("admin", text!("Administration"));
 ///
 ///         match self {
 ///             Area::Notes => NOTES,
@@ -98,7 +98,7 @@ pub trait McpArea: Copy + Eq + fmt::Debug + Send + Sync + 'static {
 /// # impl laravel_rust_mcp_access::McpArea for Area {
 /// #     const ALL: &'static [Self] = &[Area::Notes, Area::Admin];
 /// #     fn ability(self) -> laravel_rust_api_tokens::Ability {
-/// #         laravel_rust_api_tokens::Ability::new("notes", "Notes")
+/// #         laravel_rust_api_tokens::Ability::new("notes", laravel_rust_api_tokens::text!("Notes"))
 /// #     }
 /// # }
 /// # #[laravel::model::model]
@@ -155,7 +155,7 @@ pub fn abilities<A: McpArea>() -> impl Iterator<Item = Ability> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) struct DeclaredArea {
     pub(crate) name: &'static str,
-    pub(crate) label: &'static str,
+    pub(crate) label: Text,
     pub(crate) preselected: bool,
 }
 
@@ -205,8 +205,9 @@ impl Areas {
 pub struct OfferedArea {
     /// The stable name stored with each token.
     pub name: &'static str,
-    /// What people read on the page, or the key of its translation.
-    pub label: &'static str,
+    /// What people read on the page, in English: the page translates it.
+    #[cfg_attr(feature = "typescript", ts(type = "string"))]
+    pub label: Text,
     /// Whether a new token reaches it unless its owner unticks it.
     pub preselected: bool,
     /// Whether it is switched off for now.
@@ -305,7 +306,7 @@ pub trait McpHolder: HasApiTokens {
 /// # impl laravel_rust_mcp_access::McpArea for Area {
 /// #     const ALL: &'static [Self] = &[Area::Notes, Area::Admin];
 /// #     fn ability(self) -> laravel_rust_api_tokens::Ability {
-/// #         laravel_rust_api_tokens::Ability::new("notes", "Notes")
+/// #         laravel_rust_api_tokens::Ability::new("notes", laravel_rust_api_tokens::text!("Notes"))
 /// #     }
 /// # }
 /// # #[laravel::model::model]
@@ -392,8 +393,8 @@ mod tests {
 
         fn ability(self) -> Ability {
             match self {
-                Twice::Notes | Twice::MoreNotes => Ability::new("notes", "Notes"),
-                Twice::Contacts => Ability::new("contacts", "Contacts"),
+                Twice::Notes | Twice::MoreNotes => Ability::new("notes", text!("Notes")),
+                Twice::Contacts => Ability::new("contacts", text!("Contacts")),
             }
         }
     }

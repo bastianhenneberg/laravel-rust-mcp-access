@@ -41,7 +41,7 @@ ignored-paths = ["tests/migrations/*.rs"]
 laravel-rust = { version = "0.5.0", default-features = false, features = ["database"] }
 # The tokens MCP clients sign in with (MIT, the same author): issuing, the stored hash, the checks of a request's
 # token and their limits all live there, so MCP keeps no token logic of its own.
-laravel-rust-api-tokens = { version = "0.9.0", default-features = false }
+laravel-rust-api-tokens = { version = "0.10.0", default-features = false }
 # The official Rust SDK of the Model Context Protocol (Apache-2.0), for its message types only: the server is the
 # framework's route, so none of rmcp's transports or runtime come along.
 rmcp = { version = "3.17", default-features = false }
@@ -63,7 +63,7 @@ unicode-general-category = "1.1"
 # What this author's packages share (MIT, laravel-rust-support, with no dependency the framework doesn't bring):
 # which fields of a tool's arguments are secrets, the same list as the audit log, the monitor and the developer
 # tools, and `laravel mcp-access:ui` with `assert_ui_current`.
-laravel-rust-support = "0.2.0"
+laravel-rust-support = "0.2.1"
 # The framework logs through tracing (MIT) and brings it along: a warning when a stored switch can't be read.
 tracing = "0.1"
 # Writes the TypeScript of the types pages show, only with the `typescript` feature (MIT, the most used

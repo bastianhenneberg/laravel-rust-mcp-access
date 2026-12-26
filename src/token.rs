@@ -5,7 +5,7 @@ use laravel::model::{model, row};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::invalid;
-use laravel_rust_api_tokens::{Ability, ApiToken, NewAccessToken};
+use laravel_rust_api_tokens::{Ability, ApiToken, NewAccessToken, Text};
 use serde::Serialize;
 use unicode_general_category::{GeneralCategory, get_general_category};
 
@@ -225,7 +225,8 @@ pub struct ListedToken {
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpTokenArea"))]
 struct ListedArea {
     name: &'static str,
-    label: &'static str,
+    #[cfg_attr(feature = "typescript", ts(type = "string"))]
+    label: Text,
 }
 
 /// Whose a token is, among everyone's tokens.

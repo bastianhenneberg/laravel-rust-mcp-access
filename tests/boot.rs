@@ -5,7 +5,7 @@ mod common;
 use std::sync::Arc;
 
 use laravel::testing::prelude::*;
-use laravel_rust_api_tokens::{Ability, HasApiTokens};
+use laravel_rust_api_tokens::{Ability, HasApiTokens, text};
 use laravel_rust_mcp_access::{Caller, McpAccessServiceProvider, McpArea, McpEntrance, McpHolder, Reach, Tool};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,7 +18,7 @@ impl McpArea for Twice {
     const ALL: &'static [Self] = &[Twice::Notes, Twice::MoreNotes];
 
     fn ability(self) -> Ability {
-        Ability::new("notes", "Notes")
+        Ability::new("notes", text!("Notes"))
     }
 }
 
