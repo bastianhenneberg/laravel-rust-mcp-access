@@ -97,7 +97,7 @@ tower = { version = "0.5", features = ["util"] }
 anyhow = "1"
 # The authorization server of the same author that `authorized_here` is for (MIT): a test has both name one issuer and
 # one resource under every host, as a client compares them.
-laravel-rust-oauth = "0.11.0"
+laravel-rust-oauth = "0.12.0"
 
 # Lint set of the Pragmatic Rust Guidelines (M-STATIC-VERIFICATION), plus the rules of AGENTS.md.
 [lints.rust]
