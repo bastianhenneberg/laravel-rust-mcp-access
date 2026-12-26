@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.15.2 – 2026-12-26
+
+### Fixed
+
+- A tool refuses a field it doesn't know instead of silently passing over it, so a misspelt field no longer reports
+  a change that never happened. A field of the call that no `arguments::<T>()` reads while the tool runs and its
+  `input_schema` doesn't name gets `ARGUMENT_UNKNOWN` under its own name once the tool is done, where it would
+  otherwise succeed: its policy and its record come first, and what a tool that writes did is rolled back. A tool that
+  reads its arguments in two steps needs nothing more; one whose schema sets `additionalProperties` to anything but
+  `false`, or has `patternProperties`, takes any field as before. Only the fields of the call itself are checked.
+  `schema::<T>()` of a struct says `additionalProperties: false`, that of an enum leaves it to its variants. A tool of
+  yours that reads a field without `arguments` must name it in its schema, and one that does what its
+  transaction doesn't undo, such as writing to another database, calls the new `refuse_unknown_arguments()` before
+  it does so.
+
 ## 0.15.1 – 2026-12-26
 
 ### Fixed
