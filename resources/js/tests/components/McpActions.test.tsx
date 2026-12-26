@@ -147,7 +147,7 @@ describe.each(['de', 'en'])('MCP actions (%s)', (locale) => {
         renderIn(<McpActionLog actions={[done, denied]} holders />);
 
         // In a column of its own, and above the tool where a phone hides that column.
-        expect(screen.getByRole('columnheader', { name: t('columns.holder') })).toBeTruthy();
+        expect(screen.getByRole('columnheader', { name: t('columns.holder') }).dataset.showFrom).toBe('sm');
         const links = screen.getAllByRole('link', { name: 'Ada Lovelace' });
         expect(links.map((link) => link.getAttribute('href'))).toEqual([done.holder_href, done.holder_href]);
         expect(links.filter((link) => link.closest('.sm\\:hidden')).length).toBe(1);
