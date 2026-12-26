@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.15.1 – 2026-12-26
+
+### Fixed
+
+- On a narrow screen, the MCP log fits the page and no longer cuts off an outcome of two words, such as "Ungültige
+  Eingabe" in German: the account stands above the tool, as it stands above the token's name in the list of tokens, and
+  the badges of both lists take a second line where they need one. Run `laravel mcp-access:ui` to update the pages.
+
 ## 0.15.0 – 2026-12-26
 
 The areas are the abilities of `laravel-rust-api-tokens` 0.10, whose label is a `Text`, which only `text!("…")`
