@@ -110,6 +110,33 @@ describe.each(['de', 'en'])('MCP tokens (%s)', (locale) => {
         expect(screen.getByRole('button', { name: t('revoke_label', { name: token.name }) })).toBeTruthy();
     });
 
+    it('lets every badge take a second line instead of cutting it off', () => {
+        renderSection({ ...mcp, tokens: [] });
+        const busy = {
+            ...token,
+            last_used_at: new Date().toISOString(),
+            connected: true,
+            expired: true,
+            every_area: true,
+            holder: { name: 'Import', href: null, kind: 'Service account' },
+        };
+        render(<McpTokenList tokens={[busy]} />, { wrapper: Ui });
+
+        const ago = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(0, 'minute');
+        const texts = [
+            t('connected', { ago }),
+            t('expired'),
+            t('read_only'),
+            t('every_area'),
+            'Service account',
+            'Notes',
+        ];
+        for (const badge of texts.flatMap((text) => screen.getAllByText(text))) {
+            expect(badge.className).toContain('whitespace-normal');
+            expect(badge.className).toContain('h-auto');
+        }
+    });
+
     it('names another holder’s tokens as its page asks, and tells a service account apart', () => {
         vi.mocked(usePage).mockReturnValue({
             props: { locale, errors: {}, translations: {} },

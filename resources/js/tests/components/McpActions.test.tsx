@@ -81,7 +81,7 @@ describe.each(['de', 'en'])('MCP actions (%s)', (locale) => {
         };
         const { unmount } = renderIn(<McpActionLog actions={[browser]} holders />);
 
-        expect(screen.getByText('Service account')).toBeTruthy();
+        expect(screen.getAllByText('Service account').length).toBe(2);
         expect(screen.getByText(t('via_browser'))).toBeTruthy();
         unmount();
 
@@ -122,6 +122,21 @@ describe.each(['de', 'en'])('MCP actions (%s)', (locale) => {
         expect(badge?.classList.contains('wrap-anywhere')).toBe(true);
     });
 
+    it.each(['done', 'suggested', 'invalid', 'denied', 'failed'] as const)(
+        'lets the outcome “%s” and the kind of account take a second line instead of cutting them off',
+        (outcome) => {
+            renderIn(<McpActionLog actions={[{ ...done, holder_kind: 'Service account', outcome }]} holders />);
+
+            for (const badge of [
+                screen.getByText(t(`outcomes.${outcome}`)),
+                ...screen.getAllByText('Service account'),
+            ]) {
+                expect(badge.classList.contains('h-auto')).toBe(true);
+                expect(badge.classList.contains('whitespace-normal')).toBe(true);
+            }
+        },
+    );
+
     it('marks no call with a token as an agent’s', () => {
         const { container } = renderIn(<McpActionLog actions={[done, denied]} holders />);
 
@@ -131,8 +146,12 @@ describe.each(['de', 'en'])('MCP actions (%s)', (locale) => {
     it('names whose token it was among everyone’s, linking those still there', () => {
         renderIn(<McpActionLog actions={[done, denied]} holders />);
 
-        expect(screen.getByRole('link', { name: 'Ada Lovelace' }).getAttribute('href')).toBe(done.holder_href);
-        expect(screen.getByText(/Gone Account/)).toBeTruthy();
+        // In a column of its own, and above the tool where a phone hides that column.
+        expect(screen.getByRole('columnheader', { name: t('columns.holder') })).toBeTruthy();
+        const links = screen.getAllByRole('link', { name: 'Ada Lovelace' });
+        expect(links.map((link) => link.getAttribute('href'))).toEqual([done.holder_href, done.holder_href]);
+        expect(links.filter((link) => link.closest('.sm\\:hidden')).length).toBe(1);
+        expect(screen.getAllByText(/Gone Account/).length).toBe(2);
         expect(screen.queryByRole('link', { name: 'Gone Account' })).toBeNull();
     });
 

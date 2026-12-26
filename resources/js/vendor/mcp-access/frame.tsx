@@ -1,6 +1,7 @@
 import { Head } from '@inertiajs/react';
-import { type FormEvent, type ReactNode, useId, useState } from 'react';
+import { type ComponentProps, type FormEvent, type ReactNode, useId, useState } from 'react';
 
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -70,6 +71,12 @@ export function FormSection({
 
 export function FormActions({ children }: { children: ReactNode }) {
     return <div className="flex flex-wrap items-center justify-end gap-3">{children}</div>;
+}
+
+// A badge in a list. One of its own is one line high and never breaks, so on a phone the edge of the table cut off a
+// longer text; this one takes a line more instead.
+export function ListBadge({ className = '', ...props }: ComponentProps<typeof Badge>) {
+    return <Badge className={`h-auto whitespace-normal ${className}`} {...props} />;
 }
 
 // Asks before a change, as a form of its own so Enter confirms. The dialog renders in a portal, yet React
