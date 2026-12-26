@@ -13,5 +13,5 @@ pub const WRITE_CLOSED: &str = "You may only give a token read access.";
 /// The error under a field whose value doesn't fit the tool's schema, such as text where a number belongs, or
 /// under `arguments` when they aren't an object.
 pub const ARGUMENTS_UNREADABLE: &str = "The value doesn't fit the tool's schema.";
-/// The error under a field of a tool's arguments that the tool doesn't know, as a misspelt or a made-up one.
+/// The error under a field of a tool's arguments that the tool doesn't know, as a misspelled or a made-up one.
 pub const ARGUMENT_UNKNOWN: &str = "The tool has no such field.";

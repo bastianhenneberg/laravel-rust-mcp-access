@@ -1203,7 +1203,7 @@ async fn a_field_the_tool_doesnt_know_is_refused_by_name_and_changes_nothing(app
         &app,
         &token,
         "tools/call",
-        json!({ "name": "notes_add", "arguments": { "body": "Milk", "colour": "blue", "pinned": true } }),
+        json!({ "name": "notes_add", "arguments": { "body": "Milk", "tint": "blue", "pinned": true } }),
     )
     .await
     .json();
@@ -1211,7 +1211,7 @@ async fn a_field_the_tool_doesnt_know_is_refused_by_name_and_changes_nothing(app
     assert_eq!(answer.pointer("/result/isError"), Some(&json!(true)), "{answer}");
     assert_eq!(
         answer.pointer("/result/structuredContent/errors"),
-        Some(&json!({ "colour": [ARGUMENT_UNKNOWN], "pinned": [ARGUMENT_UNKNOWN] })),
+        Some(&json!({ "tint": [ARGUMENT_UNKNOWN], "pinned": [ARGUMENT_UNKNOWN] })),
         "{answer}"
     );
     assert_eq!(Note::query().count().await?, 0);
@@ -1233,7 +1233,7 @@ async fn a_field_the_tool_doesnt_know_is_refused_by_name_and_changes_nothing(app
         ),
         (
             "notes_add",
-            json!({ "body": "hidden", "colour": "blue" }),
+            json!({ "body": "hidden", "tint": "blue" }),
             "[mcp-access.not_found] Not found.",
         ),
     ] {

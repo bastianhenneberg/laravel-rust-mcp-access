@@ -394,10 +394,10 @@ impl<U: McpHolder> fmt::Debug for Tools<U> {
 /// check those in the code both the handler and the tool call.
 ///
 /// A field of the call that no `arguments` reads while the tool runs and the tool's
-/// [`input_schema`](Tool::input_schema) doesn't name, such as a misspelt one, is refused with [`ARGUMENT_UNKNOWN`] under
-/// its own name once the tool is done, as long as it would otherwise succeed: its policy and its record come first, and
-/// what a tool that writes did is rolled back. A tool that reads its arguments in two steps, the record first and what
-/// to change after, needs nothing more; one that does what its transaction doesn't undo calls
+/// [`input_schema`](Tool::input_schema) doesn't name, such as a misspelled one, is refused with [`ARGUMENT_UNKNOWN`]
+/// under its own name once the tool is done, as long as it would otherwise succeed: its policy and its record come
+/// first, and what a tool that writes did is rolled back. A tool that reads its arguments in two steps, the record
+/// first and what to change after, needs nothing more; one that does what its transaction doesn't undo calls
 /// [`refuse_unknown_arguments`] first. A schema whose `additionalProperties` isn't `false`, or that has
 /// `patternProperties`, lets a client send any field. Only the fields of the call itself are checked, not those inside
 /// one of them, and only what `arguments` reads in the tool's own task counts as read, not in one it spawns.

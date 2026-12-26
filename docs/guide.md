@@ -874,7 +874,7 @@ Check the same policy as the page's handler before reading the arguments, then r
 applies `T`'s rules as a form would (rules that need a request, such as `current_password`, don't run): a field left out
 gets its rule's message, such as "The enabled field is required.", and a value its rules let through but its type can't
 take gets `ARGUMENTS_UNREADABLE` under that field. A field that no `arguments` reads during the call and the tool's
-`input_schema` doesn't name, such as a misspelt one, gets `ARGUMENT_UNKNOWN` under its own name once the tool is done,
+`input_schema` doesn't name, such as a misspelled one, gets `ARGUMENT_UNKNOWN` under its own name once the tool is done,
 instead of a change that silently didn't happen: only where the tool would otherwise succeed, so its policy and its
 record come first, and what a tool that writes did is rolled back with the rest of its transaction, the jobs, events and
 mail it dispatched included. A tool that does what that transaction doesn't undo, such as writing to another database or

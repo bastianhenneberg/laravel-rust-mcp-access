@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- A tool refuses a field it doesn't know instead of silently passing over it, so a misspelt field no longer reports
+- A tool refuses a field it doesn't know instead of silently passing over it, so a misspelled field no longer reports
   a change that never happened. A field of the call that no `arguments::<T>()` reads while the tool runs and its
   `input_schema` doesn't name gets `ARGUMENT_UNKNOWN` under its own name once the tool is done, where it would
   otherwise succeed: its policy and its record come first, and what a tool that writes did is rolled back. A tool that
