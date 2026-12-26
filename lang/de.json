@@ -1,6 +1,7 @@
 {
     "Change things through MCP": "Über MCP ändern",
     "Choose at least one area.": "Wähle mindestens einen Bereich.",
+    "The tool has no such field.": "Dieses Feld kennt das Werkzeug nicht.",
     "The value doesn't fit the tool's schema.": "Der Wert passt nicht zum Schema des Werkzeugs.",
     "You have no access to this area.": "Du hast keinen Zugang zu diesem Bereich.",
     "You may only give a token read access.": "Du darfst einem Token nur Lesezugriff geben."

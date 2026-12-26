@@ -873,15 +873,22 @@ fn input_schema(&self) -> serde_json::Map<String, Value> {
 Check the same policy as the page's handler before reading the arguments, then read them with `arguments::<T>()`, which
 applies `T`'s rules as a form would (rules that need a request, such as `current_password`, don't run): a field left out
 gets its rule's message, such as "The enabled field is required.", and a value its rules let through but its type can't
-take gets `ARGUMENTS_UNREADABLE` under that field. Arguments that aren't an object, `null` included, are refused by the
-protocol with `-32602` before any tool is looked up, so they tell nothing about which tools there are; leave `arguments`
-out for none. Errors become the client's answer. A `4xx` turns the call away and is logged as denied, not reported: the
-client reads the reason it gives, such as `abort_with(409, "The invoice is paid already.")` or `Access::deny(…)`, when
-the framework shows a client the same words, never the context added on its way, a cause or an error of the database;
-without a reason it reads the package's words, `mcp-access.not_found` for `404`, `mcp-access.forbidden` for `403` and
-`mcp-access.refused` for any other. `429` from `laravel::rate_limit` tells how long to wait, in the text and as
-`structuredContent.retryAfter`, and `InvalidInput` the messages by field. Anything else, a `401` included, is an internal
-error, which is reported and not shown.
+take gets `ARGUMENTS_UNREADABLE` under that field. A field that no `arguments` reads during the call and the tool's
+`input_schema` doesn't name, such as a misspelt one, gets `ARGUMENT_UNKNOWN` under its own name once the tool is done,
+instead of a change that silently didn't happen: only where the tool would otherwise succeed, so its policy and its
+record come first, and what a tool that writes did is rolled back with the rest of its transaction, the jobs, events and
+mail it dispatched included. A tool that does what that transaction doesn't undo, such as writing to another database or
+calling another service, calls `refuse_unknown_arguments()` after its last `arguments` and before it does so. A tool
+whose schema sets `additionalProperties` to anything but `false`, or has `patternProperties`, takes any field. Only the
+fields of the call itself are checked, not those inside one of them. `schema::<T>()` says `additionalProperties: false`.
+Arguments that aren't an object, `null` included, are refused by the protocol with `-32602` before any tool is looked
+up, so they tell nothing about which tools there are; leave `arguments` out for none. Errors become the client's answer.
+A `4xx` turns the call away and is logged as denied, not reported: the client reads the reason it gives, such as
+`abort_with(409, "The invoice is paid already.")` or `Access::deny(…)`, when the framework shows a client the same
+words, never the context added on its way, a cause or an error of the database; without a reason it reads the package's
+words, `mcp-access.not_found` for `404`, `mcp-access.forbidden` for `403` and `mcp-access.refused` for any other. `429`
+from `laravel::rate_limit` tells how long to wait, in the text and as `structuredContent.retryAfter`, and `InvalidInput`
+the messages by field. Anything else, a `401` included, is an internal error, which is reported and not shown.
 
 A tool that reads answers at most 1 MiB, as JSON. A larger answer stays with the server, which logs a warning with the
 tool's name, and the client gets `mcp-access.too_large` in its place, which asks for less, such as with a filter or a

@@ -8,7 +8,7 @@ use common::User;
 use laravel::lang;
 use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
-use laravel_rust_mcp_access::{AREAS_REQUIRED, Access, NewToken, WRITE, issue};
+use laravel_rust_mcp_access::{AREAS_REQUIRED, ARGUMENT_UNKNOWN, Access, NewToken, WRITE, issue};
 use serde_json::{Map, Value};
 
 /// A new message without a translation fails here, and so does the translation of one that is gone. The label of
@@ -33,6 +33,14 @@ fn the_label_of_writing_is_its_english_and_translated(_app: Application) {
     assert_eq!(lang::get!(WRITE.label().english()), "Change things through MCP");
     lang::set_locale("de");
     assert_eq!(lang::get!(WRITE.label().english()), "Über MCP ändern");
+}
+
+#[laravel::test(app = common::create)]
+fn an_unknown_field_is_told_in_the_current_language(_app: Application) {
+    lang::set_locale("en");
+    assert_eq!(lang::get!(ARGUMENT_UNKNOWN), "The tool has no such field.");
+    lang::set_locale("de");
+    assert_eq!(lang::get!(ARGUMENT_UNKNOWN), "Dieses Feld kennt das Werkzeug nicht.");
 }
 
 #[laravel::test(app = common::create)]

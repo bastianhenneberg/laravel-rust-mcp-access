@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::fmt;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +17,7 @@ use serde_json::{Map, Value};
 use crate::area::McpHolder;
 use crate::audit::Outcome;
 use crate::entrance::Agent;
-use crate::messages::ARGUMENTS_UNREADABLE;
+use crate::messages::{ARGUMENT_UNKNOWN, ARGUMENTS_UNREADABLE};
 
 /// What [`Tool::call`] returns: the tool's result as JSON, which the client gets as text and as structured content.
 pub type Called<'a> = Pin<Box<dyn Future<Output = laravel::Result<Value>> + Send + 'a>>;
@@ -391,6 +393,15 @@ impl<U: McpHolder> fmt::Debug for Tools<U> {
 /// Rules that need a request don't run here, such as `authorize`, `current_password` or one that reads the route:
 /// check those in the code both the handler and the tool call.
 ///
+/// A field of the call that no `arguments` reads while the tool runs and the tool's
+/// [`input_schema`](Tool::input_schema) doesn't name, such as a misspelt one, is refused with [`ARGUMENT_UNKNOWN`] under
+/// its own name once the tool is done, as long as it would otherwise succeed: its policy and its record come first, and
+/// what a tool that writes did is rolled back. A tool that reads its arguments in two steps, the record first and what
+/// to change after, needs nothing more; one that does what its transaction doesn't undo calls
+/// [`refuse_unknown_arguments`] first. A schema whose `additionalProperties` isn't `false`, or that has
+/// `patternProperties`, lets a client send any field. Only the fields of the call itself are checked, not those inside
+/// one of them, and only what `arguments` reads in the tool's own task counts as read, not in one it spawns.
+///
 /// # Errors
 ///
 /// [`InvalidInput`] when the arguments break `T`'s rules, or, with [`ARGUMENTS_UNREADABLE`] under the field, don't
@@ -407,16 +418,138 @@ pub async fn arguments<T: DeserializeOwned + Validate + Sync>(arguments: Value) 
     };
     T::declared_rules().validate(&arguments).await?;
 
-    let input: T = serde_path_to_error::deserialize(Value::Object(arguments)).map_err(|error| {
+    let sent: Vec<String> = arguments.keys().cloned().collect();
+    let mut unread = Vec::new();
+    let mut note_unread = |path: serde_ignored::Path<'_>| {
+        if let serde_ignored::Path::Map {
+            parent: serde_ignored::Path::Root,
+            key,
+        } = path
+        {
+            unread.push(key);
+        }
+    };
+    let fields = serde_ignored::Deserializer::new(Value::Object(arguments), &mut note_unread);
+    let input: T = serde_path_to_error::deserialize(fields).map_err(|error| {
         let path = error.path().to_string();
         let field = if path == "." { "arguments".to_owned() } else { path };
         InvalidInput::new().with(field, lang::get!(ARGUMENTS_UNREADABLE))
     })?;
 
+    // Outside a tool's call, as in a test of the type alone, nobody asks what was read.
+    let _ = CALL.try_with(|call| {
+        call.read
+            .borrow_mut()
+            .extend(sent.into_iter().filter(|field| !unread.contains(field)));
+    });
+
     Ok(input)
 }
 
-/// The JSON Schema of `T` as a tool's [`input_schema`](Tool::input_schema), derived with `schemars`:
+/// Refuses the fields of the call that no [`arguments`] read so far, as the server does once the tool is done.
+///
+/// A field the tool's [`input_schema`](Tool::input_schema) names is no reason, and outside a tool's call, or for a tool
+/// whose schema lets a client send any field, it refuses nothing. Call it after the last `arguments` in a tool that
+/// does what the transaction of its call doesn't undo, such as writing to another database, before it does so.
+///
+/// ```no_run
+/// # use laravel::validation::Validate;
+/// # use serde::Deserialize;
+/// # use serde_json::Value;
+/// # #[derive(Deserialize, Validate)]
+/// # struct Setting { value: String }
+/// # async fn write_elsewhere(_: &str) -> laravel::Result<()> { Ok(()) }
+/// async fn change_setting(input: Value) -> laravel::Result<()> {
+///     let setting: Setting = laravel_rust_mcp_access::arguments(input).await?;
+///     laravel_rust_mcp_access::refuse_unknown_arguments()?;
+///
+///     write_elsewhere(&setting.value).await
+/// }
+/// ```
+///
+/// # Errors
+///
+/// [`InvalidInput`] with [`ARGUMENT_UNKNOWN`] under each such field.
+pub fn refuse_unknown_arguments() -> laravel::Result<()> {
+    CALL.try_with(Reading::refuse_unknown).unwrap_or(Ok(()))
+}
+
+tokio::task_local! {
+    /// The call of the tool that runs, for [`arguments`] to note what it read.
+    static CALL: Reading;
+}
+
+/// The fields of a tool's call, those its schema names and those [`arguments`] read.
+struct Reading {
+    sent: Vec<String>,
+    declared: Vec<String>,
+    read: RefCell<BTreeSet<String>>,
+}
+
+impl Reading {
+    fn refuse_unknown(&self) -> laravel::Result<()> {
+        let read = self.read.borrow();
+        let mut unknown = InvalidInput::new();
+        for field in &self.sent {
+            if !self.declared.contains(field) && !read.contains(field) {
+                unknown.add(field.clone(), lang::get!(ARGUMENT_UNKNOWN));
+            }
+        }
+
+        if unknown.is_empty() {
+            Ok(())
+        } else {
+            Err(unknown.into())
+        }
+    }
+}
+
+/// What `call` with the arguments `sent` answers, unless it succeeds with a field of `sent` that `schema` doesn't name
+/// and no [`arguments`] read: then [`InvalidInput`] with [`ARGUMENT_UNKNOWN`] under each, unless `schema` lets a client
+/// send others.
+pub(crate) async fn refusing_unknown_fields(
+    schema: &Map<String, Value>,
+    sent: &Value,
+    call: impl Future<Output = laravel::Result<Value>>,
+) -> laravel::Result<Value> {
+    let Some(declared) = declared(schema) else {
+        return call.await;
+    };
+    let reading = Reading {
+        sent: sent.as_object().into_iter().flat_map(Map::keys).cloned().collect(),
+        declared,
+        read: RefCell::default(),
+    };
+
+    CALL.scope(reading, async {
+        let value = call.await?;
+        refuse_unknown_arguments()?;
+        Ok(value)
+    })
+    .await
+}
+
+/// The names of the fields `schema` lists, unless it lets a client send others: also when it neither lists any nor says
+/// `additionalProperties: false`.
+fn declared(schema: &Map<String, Value>) -> Option<Vec<String>> {
+    let others = schema.get("additionalProperties");
+    let allows_others =
+        others.is_some_and(|others| *others != Value::Bool(false)) || schema.contains_key("patternProperties");
+    if allows_others {
+        return None;
+    }
+
+    match schema.get("properties").and_then(Value::as_object) {
+        Some(properties) => Some(properties.keys().cloned().collect()),
+        None => others.map(|_| Vec::new()),
+    }
+}
+
+/// The JSON Schema of `T` as a tool's [`input_schema`](Tool::input_schema), derived with `schemars`, and saying with
+/// `additionalProperties: false` that a call with a field it doesn't name is refused.
+///
+/// The schema of an enum doesn't say so: its fields stand in the `oneOf` of its variants, which `additionalProperties`
+/// beside it would all rule out.
 ///
 /// ```no_run
 /// # use laravel::validation::Validate;
@@ -442,21 +575,73 @@ pub fn schema<T: JsonSchema>() -> Map<String, Value> {
         .with(|settings| settings.inline_subschemas = true)
         .into_generator();
 
-    generator
+    let mut schema = generator
         .into_root_schema_for::<T>()
         .to_value()
         .as_object()
         .cloned()
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if !schema.contains_key("oneOf") && !schema.contains_key("anyOf") {
+        schema.entry("additionalProperties").or_insert(Value::Bool(false));
+    }
+
+    schema
 }
 
 #[cfg(test)]
 mod tests {
     use laravel::axum::http::Request;
 
-    use super::{CalledBy, Effect, McpRequest};
+    use serde_json::{Value, json};
+
+    use super::{CalledBy, Effect, McpRequest, declared, schema};
     use crate::audit::Outcome;
     use crate::entrance::Agent;
+
+    #[test]
+    fn a_schema_declares_its_properties_unless_it_lets_a_client_send_others() {
+        let declares = |schema: Value| declared(schema.as_object().expect("an object"));
+        let names = Some(vec!["name".to_owned()]);
+
+        assert_eq!(declares(json!({ "properties": { "name": {} } })), names);
+        assert_eq!(
+            declares(json!({ "properties": { "name": {} }, "additionalProperties": false })),
+            names
+        );
+        assert_eq!(declares(json!({ "properties": {} })), Some(Vec::new()));
+        assert_eq!(declares(json!({ "additionalProperties": false })), Some(Vec::new()));
+        for open in [
+            json!({ "type": "object" }),
+            json!({}),
+            json!({ "properties": { "name": {} }, "additionalProperties": true }),
+            json!({ "properties": { "name": {} }, "additionalProperties": { "type": "string" } }),
+            json!({ "properties": { "name": {} }, "patternProperties": { "^x-": {} } }),
+        ] {
+            assert_eq!(declares(open.clone()), None, "{open}");
+        }
+    }
+
+    #[test]
+    fn the_schema_of_a_struct_refuses_other_fields_and_that_of_an_enum_leaves_its_variants_theirs() {
+        #[derive(schemars::JsonSchema)]
+        #[expect(
+            clippy::empty_structs_with_brackets,
+            reason = "its schema is an object, a unit struct's is null"
+        )]
+        struct Nothing {}
+
+        #[derive(schemars::JsonSchema)]
+        #[serde(tag = "kind")]
+        #[expect(dead_code, reason = "only its schema is read")]
+        enum Target {
+            User { user: i64 },
+            Team { team: i64 },
+        }
+
+        assert_eq!(schema::<Nothing>()["type"], "object");
+        assert_eq!(declared(&schema::<Nothing>()), Some(Vec::new()));
+        assert!(!schema::<Target>().contains_key("additionalProperties"));
+    }
 
     #[test]
     fn a_request_of_an_agent_shows_the_agent_and_is_logged_as_done_unless_it_suggested() {

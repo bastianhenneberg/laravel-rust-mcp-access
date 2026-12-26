@@ -2,6 +2,7 @@ mod common;
 
 use std::net::Ipv4Addr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::{ADMIN, Area, ListNotes, NOTES, Note, User};
 use laravel::axum::body::{Body, to_bytes};
@@ -14,8 +15,9 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::{ApiToken, HasApiTokens};
 use laravel_rust_mcp_access::{
-    ARGUMENTS_UNREADABLE, Access, AreaState, ListedToken, McpAccessServiceProvider, McpAction, McpSettings, Origin,
-    Outcome, Tool, WRITE, is_connected, offered_to, reaches, record_from_browser,
+    ARGUMENT_UNKNOWN, ARGUMENTS_UNREADABLE, Access, AreaState, Called, Effect, ListedToken, McpAccessServiceProvider,
+    McpAction, McpRequest, McpSettings, Origin, Outcome, Tool, WRITE, is_connected, offered_to, reaches,
+    record_from_browser,
 };
 use serde_json::Value;
 use tower::ServiceExt;
@@ -743,6 +745,11 @@ async fn a_token_sees_only_the_tools_of_its_areas_that_its_user_may_use(app: App
         tools.pointer("/result/tools/1/inputSchema/required"),
         Some(&json!(["body"]))
     );
+    assert_eq!(
+        tools.pointer("/result/tools/1/inputSchema/additionalProperties"),
+        Some(&json!(false)),
+        "a client learns that the tool refuses fields its schema doesn't name"
+    );
 
     // The boss loses the admin rights the token was made with.
     update!(boss { is_admin: false }).await?;
@@ -872,7 +879,7 @@ async fn a_tool_does_its_work_and_every_write_is_logged(app: Application) -> lar
         &app,
         &token,
         "notes_add",
-        json!({ "body": "Milk", "New_Password": "hunter2", "email": "eve@example.com" }),
+        json!({ "body": "Milk", "New_Password": "hunter2" }),
     )
     .await;
     assert_eq!(added.pointer("/result/isError"), Some(&json!(false)));
@@ -927,7 +934,7 @@ async fn a_tool_does_its_work_and_every_write_is_logged(app: Application) -> lar
     assert_eq!(
         log[0].arguments.0,
         json!({ "body": "Milk", "New_Password": "[removed]" }),
-        "only what the tool declares is logged, and secrets whatever their case"
+        "secrets are logged as removed whatever their case"
     );
 
     // A revoked token's entries stay, still naming it.
@@ -1181,6 +1188,189 @@ async fn arguments_that_dont_fit_are_named_field_by_field(app: Application) -> l
             .assert_ok()
             .assert_json_path("error.code", -32602);
     }
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_field_the_tool_doesnt_know_is_refused_by_name_and_changes_nothing(app: Application) -> laravel::Result<()> {
+    let token = User::named("Ada")
+        .await?
+        .token(&[Area::Notes], Access::ReadWrite)
+        .await?;
+
+    let answer = rpc(
+        &app,
+        &token,
+        "tools/call",
+        json!({ "name": "notes_add", "arguments": { "body": "Milk", "colour": "blue", "pinned": true } }),
+    )
+    .await
+    .json();
+
+    assert_eq!(answer.pointer("/result/isError"), Some(&json!(true)), "{answer}");
+    assert_eq!(
+        answer.pointer("/result/structuredContent/errors"),
+        Some(&json!({ "colour": [ARGUMENT_UNKNOWN], "pinned": [ARGUMENT_UNKNOWN] })),
+        "{answer}"
+    );
+    assert_eq!(Note::query().count().await?, 0);
+    let logged = McpAction::query().first_or_fail().await?;
+    assert_eq!(logged.outcome, Outcome::Invalid);
+    assert_eq!(
+        logged.arguments.0,
+        json!({ "body": "Milk" }),
+        "only what the tool declares is logged"
+    );
+
+    // A tool that reads none refuses one too; and what the tool says first, such as that a record isn't there, it still
+    // says first.
+    for (tool, arguments, text) in [
+        (
+            "notes_list",
+            json!({ "mine": true }),
+            "mine: The tool has no such field.",
+        ),
+        (
+            "notes_add",
+            json!({ "body": "hidden", "colour": "blue" }),
+            "[mcp-access.not_found] Not found.",
+        ),
+    ] {
+        let answer = rpc(
+            &app,
+            &token,
+            "tools/call",
+            json!({ "name": tool, "arguments": arguments }),
+        )
+        .await
+        .json();
+        assert_eq!(answer.pointer("/result/content/0/text"), Some(&json!(text)), "{answer}");
+    }
+
+    // Without the fields it doesn't know, the same note is added.
+    let added = rpc(
+        &app,
+        &token,
+        "tools/call",
+        json!({ "name": "notes_add", "arguments": { "body": "Milk" } }),
+    )
+    .await
+    .json();
+    assert_eq!(added.pointer("/result/isError"), Some(&json!(false)), "{added}");
+    assert_eq!(Note::query().count().await?, 1);
+
+    Ok(())
+}
+
+/// Shows a note before it is added, and whether it would be pinned: read in two steps, as a tool that finds its record
+/// before it reads what to change. Its schema names `draft`, which it never reads, but not `pin`, as one leaves out a
+/// field that only the browser sends. It counts its previews where no transaction undoes them, in [`PREVIEWS`], once
+/// it knows each field.
+struct PreviewNote;
+
+/// How many notes [`PreviewNote`] showed.
+static PREVIEWS: AtomicUsize = AtomicUsize::new(0);
+
+/// What [`PreviewNote`] reads first.
+#[laravel::input]
+struct Pinned {
+    pin: Option<bool>,
+}
+
+/// What [`PreviewNote`] reads after.
+#[laravel::input]
+struct Previewed {
+    #[validate(required)]
+    body: String,
+}
+
+impl Tool<User> for PreviewNote {
+    fn name(&self) -> &'static str {
+        "notes_preview"
+    }
+
+    fn area(&self) -> Area {
+        Area::Notes
+    }
+
+    fn effect(&self) -> Effect {
+        Effect::Reads
+    }
+
+    fn description(&self, _: &User) -> String {
+        "Previews a note.".to_owned()
+    }
+
+    fn input_schema(&self) -> serde_json::Map<String, Value> {
+        let schema = json!({
+            "type": "object",
+            "properties": { "body": { "type": "string" }, "draft": { "type": "boolean" } },
+        });
+        schema.as_object().cloned().unwrap_or_default()
+    }
+
+    fn call<'a>(&'a self, _: &'a User, arguments: Value, _: &'a McpRequest) -> Called<'a> {
+        Box::pin(async move {
+            let pinned: Pinned = laravel_rust_mcp_access::arguments(arguments.clone()).await?;
+            let previewed: Previewed = laravel_rust_mcp_access::arguments(arguments).await?;
+            laravel_rust_mcp_access::refuse_unknown_arguments()?;
+            PREVIEWS.fetch_add(1, Ordering::SeqCst);
+
+            Ok(json!({ "body": previewed.body, "pin": pinned.pin }))
+        })
+    }
+}
+
+/// The test application with a tool that reads its arguments in two steps.
+fn previewing() -> Application {
+    common::configure_with_tools(
+        |provider| provider,
+        common::api_tokens(),
+        || vec![Arc::new(PreviewNote)],
+    )
+    .refresh_database()
+    .create()
+}
+
+#[laravel::test(app = previewing)]
+async fn a_field_one_step_reads_or_the_schema_names_is_no_reason_to_refuse(app: Application) -> laravel::Result<()> {
+    let token = User::named("Ada")
+        .await?
+        .token(&[Area::Notes], Access::ReadWrite)
+        .await?;
+
+    let answer = rpc(
+        &app,
+        &token,
+        "tools/call",
+        json!({ "name": "notes_preview", "arguments": { "body": "Milk", "pin": true, "draft": true } }),
+    )
+    .await
+    .json();
+    assert_eq!(
+        answer.pointer("/result/structuredContent"),
+        Some(&json!({ "body": "Milk", "pin": true })),
+        "{answer}"
+    );
+
+    assert_eq!(PREVIEWS.load(Ordering::SeqCst), 1);
+
+    // Neither step reads this one, nor does the schema name it: refused before the tool counts it.
+    let answer = rpc(
+        &app,
+        &token,
+        "tools/call",
+        json!({ "name": "notes_preview", "arguments": { "body": "Milk", "pinned": true } }),
+    )
+    .await
+    .json();
+    assert_eq!(
+        answer.pointer("/result/structuredContent/errors"),
+        Some(&json!({ "pinned": [ARGUMENT_UNKNOWN] })),
+        "{answer}"
+    );
+    assert_eq!(PREVIEWS.load(Ordering::SeqCst), 1);
 
     Ok(())
 }

@@ -63,7 +63,7 @@ pub use area::{Access, McpArea, McpHolder, OfferedArea, Reach, WRITE, abilities,
 pub use audit::{McpAction, Origin, Outcome, prune, record_from_browser};
 pub use entrance::{Agent, Caller, McpEntrance};
 pub use menu::{MenuItem, menu};
-pub use messages::{AREA_CLOSED, AREAS_REQUIRED, ARGUMENTS_UNREADABLE, WRITE_CLOSED};
+pub use messages::{AREA_CLOSED, AREAS_REQUIRED, ARGUMENT_UNKNOWN, ARGUMENTS_UNREADABLE, WRITE_CLOSED};
 pub use notice::Notice;
 pub use oversight::actions::ListedAction;
 pub use oversight::{
@@ -77,7 +77,7 @@ pub use token::{
 };
 pub use tool::{
     Called, CalledBy, CurrentCaller, Effect, McpRequest, SwitchedOn, Tool, ToolPanicked, Tools, arguments,
-    current_caller, schema,
+    current_caller, refuse_unknown_arguments, schema,
 };
 #[cfg(feature = "ui")]
 pub use ui::assert_ui_current;

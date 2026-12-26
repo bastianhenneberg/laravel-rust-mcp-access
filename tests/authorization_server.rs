@@ -314,6 +314,11 @@ async fn a_token_bound_to_the_endpoint_works_there_and_one_bound_elsewhere_doesn
 }
 
 async fn call_tool(app: &Application, token: &str, tool: &str) -> TestResponse {
+    let arguments = if tool == "notes_add" {
+        json!({ "body": "Milk" })
+    } else {
+        json!({})
+    };
     app.post("/mcp")
         .header("authorization", format!("Bearer {token}"))
         .header("mcp-protocol-version", "2025-11-25")
@@ -321,7 +326,7 @@ async fn call_tool(app: &Application, token: &str, tool: &str) -> TestResponse {
             "jsonrpc": "2.0",
             "id": 7,
             "method": "tools/call",
-            "params": { "name": tool, "arguments": { "body": "Milk" } },
+            "params": { "name": tool, "arguments": arguments },
         }))
         .await
 }

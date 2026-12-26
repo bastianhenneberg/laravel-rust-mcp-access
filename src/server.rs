@@ -584,8 +584,10 @@ impl<U: McpHolder + 'static> Session<'_, U> {
             return Err(Unanswered::NeedsWrite);
         }
 
+        let schema = tool.input_schema();
         if !tool.effect().writes() {
-            let done = unless_it_panics(name, tool.call(&self.user, arguments, &self.request)).await;
+            let call = tool.call(&self.user, arguments.clone(), &self.request);
+            let done = unless_it_panics(name, tool::refusing_unknown_fields(&schema, &arguments, call)).await;
             if let Ok(value) = &done
                 && let bytes = json_length(value)
                 && bytes > LARGEST_ANSWER
@@ -601,14 +603,15 @@ impl<U: McpHolder + 'static> Session<'_, U> {
         }
 
         let secrets = self.secrets.and_arguments(tool.secret_arguments());
-        let logged = audit::loggable(&tool.input_schema(), &arguments, &secrets);
+        let logged = audit::loggable(&schema, &arguments, &secrets);
         // The action and its entry in the log are written together, or neither is: again from the start when the
         // database ends the transaction for a conflict with another, as a tool's own retries can't inside this one.
         let mut pauses = PAUSES.into_iter();
         let done = loop {
             self.request.forget_suggested();
             let done = db::transaction(async |_| {
-                let value = unless_it_panics(name, tool.call(&self.user, arguments.clone(), &self.request)).await?;
+                let call = tool.call(&self.user, arguments.clone(), &self.request);
+                let value = unless_it_panics(name, tool::refusing_unknown_fields(&schema, &arguments, call)).await?;
                 audit::record(
                     &self.user,
                     &self.request,

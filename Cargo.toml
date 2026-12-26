@@ -57,6 +57,13 @@ schemars = "1.2"
 # Which field of a tool's arguments didn't fit (MIT/Apache-2.0, dtolnay; the framework brings it through axum), so the
 # client reads "`enabled`: missing field" instead of only that the arguments don't fit.
 serde_path_to_error = "0.1"
+# Which fields of a tool's arguments their type left unread (MIT/Apache-2.0, dtolnay, used by Cargo for its own
+# config), so that one the tool doesn't know is refused by name: serde's `deny_unknown_fields` would also refuse the
+# fields a tool reads in a second step, and say only that the arguments don't fit.
+serde_ignored = "0.1.14"
+# The runtime the framework runs on (MIT), for one task-local: the call of the tool that runs, where `arguments` notes
+# the fields it read without each tool passing them on.
+tokio = { version = "1", default-features = false, features = ["rt"] }
 # Unicode's general categories (Apache-2.0), to refuse invisible format characters in names a client
 # reports; std has no general category lookup.
 unicode-general-category = "1.1"
