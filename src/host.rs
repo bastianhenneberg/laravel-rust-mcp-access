@@ -6,27 +6,12 @@
 use laravel::axum::http::header::{HOST, HeaderName};
 use laravel::axum::http::uri::Authority;
 use laravel::axum::http::{HeaderMap, Uri};
+use laravel_rust_support::{TrustedHosts, bare_host};
 
 /// The hosts every request may name: the machine itself.
 const LOOPBACK: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
 
 const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
-
-/// The hosts besides the application's own and the loopback ones that requests may name, as
-/// [`trust_hosts`](crate::McpAccessServiceProvider::trust_hosts) sets them.
-#[derive(Debug, Clone)]
-pub(crate) enum TrustedHosts {
-    /// These names, and `*.` and a name for its subdomains.
-    Only(Vec<String>),
-    /// Every host, for `*`.
-    Any,
-}
-
-impl Default for TrustedHosts {
-    fn default() -> Self {
-        Self::Only(Vec::new())
-    }
-}
 
 /// Why a request doesn't reach the endpoint, for the log.
 #[derive(Debug, PartialEq, Eq)]
@@ -38,83 +23,16 @@ pub(crate) enum Refused {
     Host(String),
 }
 
-impl TrustedHosts {
-    /// `hosts` as the framework's `trust_hosts` takes them: `*` trusts every host, the case doesn't count, and a
-    /// port, which the framework's list never matches, is left out here.
-    pub(crate) fn new(hosts: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        let hosts: Vec<String> = hosts.into_iter().map(Into::into).collect();
-        if hosts.iter().any(|host| host == "*") {
-            return Self::Any;
-        }
+/// Whether a request with `headers` to `uri` names the host of `app_url`, a loopback one or one of `trusted`. The port
+/// doesn't count.
+pub(crate) fn admit(trusted: &TrustedHosts, headers: &HeaderMap, uri: &Uri, app_url: &str) -> Result<(), Refused> {
+    let Some(named) = named_host(headers, uri) else {
+        return Err(Refused::Unreadable);
+    };
+    let own = app_url.parse::<Uri>().ok().and_then(|url| url.host().map(bare_host));
+    let is_admitted = LOOPBACK.contains(&named.as_str()) || own.as_ref() == Some(&named) || trusted.trusts(&named);
 
-        Self::Only(hosts.iter().map(|host| bare(without_port(host))).collect())
-    }
-
-    /// Whether a request with `headers` to `uri` names the host of `app_url`, a loopback one or a trusted one. The
-    /// port doesn't count.
-    pub(crate) fn admit(&self, headers: &HeaderMap, uri: &Uri, app_url: &str) -> Result<(), Refused> {
-        let Some(named) = named_host(headers, uri) else {
-            return Err(Refused::Unreadable);
-        };
-        let own = app_url.parse::<Uri>().ok().and_then(|url| url.host().map(bare));
-        let admitted = match self {
-            Self::Any => true,
-            Self::Only(trusted) => {
-                LOOPBACK.contains(&named.as_str())
-                    || own.is_some_and(|own| own == named)
-                    || trusted.iter().any(|trusted| covers(trusted, &named))
-            }
-        };
-
-        if admitted { Ok(()) } else { Err(Refused::Host(named)) }
-    }
-
-    /// The issuer an authorization server in this application is for a request to `requested`, a URL of the
-    /// application as the request named it, written as laravel-rust-oauth writes it, so that the resource here is
-    /// the one it binds tokens to: `app_url` without a trailing slash, unless the request names another host trusted
-    /// here. Then `app_url`'s scheme and that host, in lower case and without the dot that may end it, with the port
-    /// the request named unless it is the scheme's own. The loopback hosts, which every request may name, are no
-    /// issuer of their own, unless the list is `*`: under it, every host a request names is one.
-    pub(crate) fn issuer(&self, app_url: &str, requested: &str) -> String {
-        let own = app_url.trim_end_matches('/').to_owned();
-        let (Ok(app), Ok(requested)) = (app_url.parse::<Uri>(), requested.parse::<Uri>()) else {
-            return own;
-        };
-        let (Some(scheme), Some(host)) = (app.scheme_str(), requested.host().map(lower_without_dot)) else {
-            return own;
-        };
-        let trusted = match self {
-            Self::Any => true,
-            Self::Only(trusted) => trusted.iter().any(|trusted| covers(trusted, &bare(&host))),
-        };
-        if app
-            .host()
-            .map(lower_without_dot)
-            .is_none_or(|app_host| app_host == host)
-            || !trusted
-        {
-            return own;
-        }
-
-        match requested.port_u16() {
-            Some(port) if Some(port) != default_port(scheme) => format!("{scheme}://{host}:{port}"),
-            _ => format!("{scheme}://{host}"),
-        }
-    }
-}
-
-fn default_port(scheme: &str) -> Option<u16> {
-    match scheme {
-        "https" => Some(443),
-        "http" => Some(80),
-        _ => None,
-    }
-}
-
-/// `host` in lower case and without the one dot that may end it, an IPv6 address still in its brackets: as it is
-/// written in an issuer.
-fn lower_without_dot(host: &str) -> String {
-    host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase()
+    if is_admitted { Ok(()) } else { Err(Refused::Host(named)) }
 }
 
 /// The host a request names, without its port and in lower case, where the framework finds it too: the one a trusted
@@ -136,44 +54,16 @@ fn named_host(headers: &HeaderMap, uri: &Uri) -> Option<String> {
         return None;
     }
 
-    Some(bare(authority.host()))
-}
-
-/// `host` as it is compared: in lower case, an IPv6 address without its brackets, a name without the one dot that
-/// may end it.
-fn bare(host: &str) -> String {
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-
-    host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase()
-}
-
-/// `host` without the port after it, as in `mcp.example.com:8443` or `[::1]:8443`.
-fn without_port(host: &str) -> &str {
-    if host.starts_with('[') {
-        let closing_bracket = host.find(']').map_or(host.len(), |at| at + 1);
-        return &host[..closing_bracket];
-    }
-    match host.split_once(':') {
-        Some((name, port)) if !port.contains(':') => name,
-        _ => host,
-    }
-}
-
-/// Whether `trusted`, a name or `*.` and a name for its subdomains, covers `host`.
-fn covers(trusted: &str, host: &str) -> bool {
-    match trusted.strip_prefix("*.") {
-        Some(parent) => host
-            .strip_suffix(parent)
-            .is_some_and(|subdomain| subdomain.len() > 1 && subdomain.ends_with('.')),
-        None => host == trusted,
-    }
+    Some(bare_host(authority.host()))
 }
 
 #[cfg(test)]
 mod tests {
     use laravel::axum::http::{HeaderMap, HeaderValue, Uri};
 
-    use super::{Refused, TrustedHosts};
+    use laravel_rust_support::TrustedHosts;
+
+    use super::{Refused, admit};
 
     const APP_URL: &str = "https://app.example";
 
@@ -186,7 +76,7 @@ mod tests {
     }
 
     fn admitted(hosts: &TrustedHosts, headers: &HeaderMap) -> bool {
-        hosts.admit(headers, &Uri::from_static("/mcp"), APP_URL).is_ok()
+        admit(hosts, headers, &Uri::from_static("/mcp"), APP_URL).is_ok()
     }
 
     #[test]
@@ -231,7 +121,7 @@ mod tests {
     fn without_a_host_header_the_authority_counts_as_http2_sends_it() {
         let none = TrustedHosts::default();
 
-        let admitted = |headers: &HeaderMap, uri| none.admit(headers, &Uri::from_static(uri), APP_URL).is_ok();
+        let admitted = |headers: &HeaderMap, uri| admit(&none, headers, &Uri::from_static(uri), APP_URL).is_ok();
 
         assert!(admitted(&HeaderMap::new(), "https://app.example/mcp"));
         assert!(!admitted(&HeaderMap::new(), "https://elsewhere.example/mcp"));
@@ -260,11 +150,17 @@ mod tests {
         let none = TrustedHosts::default();
 
         assert_eq!(
-            none.admit(&host(&[b"Elsewhere.example:80"]), &Uri::from_static("/mcp"), APP_URL),
+            admit(
+                &none,
+                &host(&[b"Elsewhere.example:80"]),
+                &Uri::from_static("/mcp"),
+                APP_URL
+            ),
             Err(Refused::Host("elsewhere.example".to_owned()))
         );
         assert_eq!(
-            none.admit(
+            admit(
+                &none,
                 &host(&[b"app.example", b"app.example"]),
                 &Uri::from_static("/mcp"),
                 APP_URL
@@ -293,51 +189,6 @@ mod tests {
         ] {
             assert!(!admitted(&trusted, &host(&[refused])), "{refused:?}");
         }
-    }
-
-    #[test]
-    fn an_issuer_is_app_urls_unless_a_request_names_a_host_trusted_here() {
-        let tenants = TrustedHosts::new(["*.tenants.example", "Shop.Example:8443"]);
-        let app_url = "https://app.example/";
-
-        for (requested, issuer) in [
-            ("https://a.tenants.example/", "https://a.tenants.example"),
-            ("https://A.Tenants.Example./", "https://a.tenants.example"),
-            ("http://a.tenants.example/", "https://a.tenants.example"),
-            ("https://a.tenants.example:443/", "https://a.tenants.example"),
-            ("https://a.tenants.example:8443/", "https://a.tenants.example:8443"),
-            ("https://shop.example/", "https://shop.example"),
-            ("https://app.example/", "https://app.example"),
-            ("https://APP.example./", "https://app.example"),
-            ("https://tenants.example/", "https://app.example"),
-            ("https://eviltenants.example/", "https://app.example"),
-            ("https://.tenants.example/", "https://app.example"),
-            ("https://a.tenants.example.evil.example/", "https://app.example"),
-            ("http://localhost:8000/", "https://app.example"),
-            ("https://[::1]/", "https://app.example"),
-        ] {
-            assert_eq!(tenants.issuer(app_url, requested), issuer, "{requested}");
-        }
-
-        for requested in ["https://a.tenants.example/", "http://elsewhere.example:8080/"] {
-            assert_eq!(
-                TrustedHosts::default().issuer(app_url, requested),
-                "https://app.example"
-            );
-        }
-        assert_eq!(
-            TrustedHosts::new(["*"]).issuer(app_url, "https://[::2]:8443/"),
-            "https://[::2]:8443"
-        );
-        assert_eq!(
-            TrustedHosts::new(["*"]).issuer(app_url, "https://app.example:8443/"),
-            "https://app.example",
-            "APP_URL's host on another port"
-        );
-        assert_eq!(
-            TrustedHosts::new(["*"]).issuer("http://localhost:8000", "http://LOCALHOST:8000/"),
-            "http://localhost:8000"
-        );
     }
 
     #[test]

@@ -6,9 +6,9 @@ use laravel::http::header::{CACHE_CONTROL, WWW_AUTHENTICATE};
 use laravel::lang;
 use laravel::prelude::*;
 use laravel_rust_api_tokens::{Ability, ApiToken, Rejection, UNAUTHENTICATED};
+use laravel_rust_support::TrustedHosts;
 use serde::Serialize;
 
-use crate::host::TrustedHosts;
 use crate::{McpArea, WRITE};
 
 /// The authorization server the application names, through

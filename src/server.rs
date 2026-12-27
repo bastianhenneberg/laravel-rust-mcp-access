@@ -19,6 +19,7 @@ use laravel::rate_limit::{self, Limit, TooManyAttempts};
 use laravel::task;
 use laravel::validation::InvalidInput;
 use laravel_rust_api_tokens::{ApiToken, Authentication, Rejection, authenticate_for};
+use laravel_rust_support::{TrustedHosts, seconds_to_wait};
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResult, ContentBlock, DiscoverResult, ErrorCode, ErrorData,
     Implementation, InitializeResult, ListToolsResult, ProtocolVersion, RequestId, ServerCapabilities,
@@ -30,7 +31,7 @@ use serde_json::{Map, Value};
 use crate::area::{Access, McpArea, McpHolder, Reach, WRITE};
 use crate::audit::{self, Outcome, SecretFields};
 use crate::entrance::{Agent, Caller, EntranceTools, McpEntrance};
-use crate::host::{Refused, TrustedHosts};
+use crate::host::{self, Refused};
 use crate::notice::Notice;
 use crate::oversight::Holder;
 use crate::resource::{self, AuthorizationServer, challenge, insufficient_scope};
@@ -302,7 +303,7 @@ async fn serve_caller<E: McpEntrance>(
         .session()
         .map_or_else(|| whose.to_string(), |session| format!("{whose}:session:{session}"));
     if let Err(limited) = rate_limit::attempt(&format!("mcp:{}:{counted}", E::NAME), E::LIMIT).await? {
-        let seconds = seconds_to_wait(&limited);
+        let seconds = seconds_to_wait(limited.retry_after());
         let answer = async {
             known.late(
                 &waiting(Some(seconds), |notice| holder.translate(notice)),
@@ -370,7 +371,12 @@ fn received(parts: &Parts, read: Result<Request, laravel::Error>) -> laravel::Re
 async fn refusal(request: &Request, id: &Value) -> laravel::Result<Option<Response>> {
     let config = laravel::config();
     let trusted_hosts = laravel::resolve::<TrustedHosts>().await?;
-    if let Err(refused) = trusted_hosts.admit(request.headers(), request.uri(), &config.section::<App>().url) {
+    if let Err(refused) = host::admit(
+        &trusted_hosts,
+        request.headers(),
+        request.uri(),
+        &config.section::<App>().url,
+    ) {
         match refused {
             Refused::Host(host) => tracing::warn!(
                 host,
@@ -662,7 +668,9 @@ impl<U: McpHolder + 'static> Session<'_, U> {
         }
 
         if error.status() == StatusCode::TOO_MANY_REQUESTS {
-            let seconds = error.downcast_ref::<TooManyAttempts>().map(seconds_to_wait);
+            let seconds = error
+                .downcast_ref::<TooManyAttempts>()
+                .map(|limited| seconds_to_wait(limited.retry_after()));
             let text = waiting(seconds, |notice| self.user.translate(notice));
             let mut result = CallToolResult::error(vec![ContentBlock::text(text)]);
             result.structured_content = seconds.map(|seconds| serde_json::json!({ "retryAfter": seconds }));
@@ -990,7 +998,7 @@ fn error(status: StatusCode, id: &Value, data: &ErrorData) -> Response {
 /// A `429` as the JSON-RPC error for `id`, with the headers the framework gives one: MCP leaves the body of an HTTP
 /// error open, and this one tells a client in its own terms how long to wait.
 fn throttled(limited: &TooManyAttempts, id: &Value, translate: impl Fn(Notice) -> String) -> Response {
-    let seconds = seconds_to_wait(limited);
+    let seconds = seconds_to_wait(limited.retry_after());
     let data = ErrorData::new(
         ErrorCode(REFUSED),
         waiting(Some(seconds), translate),
@@ -1030,15 +1038,6 @@ fn crowded(id: &Value) -> Response {
 /// The code of a JSON-RPC error by which the server turns a request away, among those JSON-RPC leaves to the server, as
 /// the MCP SDKs answer a refused host.
 const REFUSED: i32 = -32000;
-
-/// Whole seconds until the limit allows the next attempt, as `Retry-After` gives them.
-fn seconds_to_wait(limited: &TooManyAttempts) -> u64 {
-    let wait = std::time::Duration::from(limited.retry_after());
-
-    u64::try_from(wait.as_millis().div_ceil(1_000))
-        .unwrap_or(u64::MAX)
-        .max(1)
-}
 
 /// What a client reads when it has to wait, in the holder's language.
 fn waiting(seconds: Option<u64>, translate: impl Fn(Notice) -> String) -> String {

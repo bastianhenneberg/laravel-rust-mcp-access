@@ -55,6 +55,7 @@ use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
 use laravel::http::middleware::{LimitBody, Timeout};
 use laravel::prelude::*;
+use laravel_rust_support::TrustedHosts;
 
 use crate::audit::SecretFields;
 
@@ -93,7 +94,7 @@ pub struct McpAccessServiceProvider<U: McpHolder + 'static> {
     secrets: SecretFields,
     administration: oversight::Administration,
     authorization_server: resource::AuthorizationServer,
-    trusted_hosts: host::TrustedHosts,
+    trusted_hosts: TrustedHosts,
     log_keeping: audit::LogKeeping,
     limit: server::TokenLimit,
     entrances: Vec<entrance::Registered<U>>,
@@ -109,7 +110,7 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
             secrets: SecretFields::default(),
             administration: oversight::Administration::nobody(),
             authorization_server: resource::AuthorizationServer::default(),
-            trusted_hosts: host::TrustedHosts::default(),
+            trusted_hosts: TrustedHosts::default(),
             log_keeping: audit::LogKeeping::default(),
             limit: server::TokenLimit::default(),
             entrances: Vec::new(),
@@ -179,7 +180,7 @@ impl<U: McpHolder + 'static> McpAccessServiceProvider<U> {
     /// a proxy the framework trusts, the host it forwards counts.
     #[must_use]
     pub fn trust_hosts(mut self, hosts: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.trusted_hosts = host::TrustedHosts::new(hosts);
+        self.trusted_hosts = TrustedHosts::new(hosts);
         self
     }
 
