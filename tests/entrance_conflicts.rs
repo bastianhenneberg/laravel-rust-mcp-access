@@ -121,10 +121,12 @@ fn on_the_test_database() -> Application {
 }
 
 #[laravel::test(app = beside_the_test_database)]
+#[expect(clippy::print_stderr, reason = "a test that runs nothing on this database says so")]
 async fn agents_that_hold_each_other_up_are_logged_by_their_last_attempt(_app: Application) -> laravel::Result<()> {
     let _ = common::RACERS_TOOLS.set(racing);
     let driver = db::default_connection()?.driver();
     if driver == Driver::Sqlite {
+        eprintln!("skipped on SQLite: one transaction writes at a time there, so nothing waits for a row");
         return Ok(());
     }
     own_database::drop_those_runs_left(driver, PREFIX).await?;
@@ -222,9 +224,11 @@ fn slow_on_its_own_database() -> Application {
 
 /// On a database whose transactions commit: a call past the time limit leaves no note and no lock behind.
 #[laravel::test(app = beside_the_test_database)]
+#[expect(clippy::print_stderr, reason = "a test that runs nothing on this database says so")]
 async fn a_call_past_the_time_limit_rolls_back_for_real(_app: Application) -> laravel::Result<()> {
     let driver = db::default_connection()?.driver();
     if driver == Driver::Sqlite {
+        eprintln!("skipped on SQLite: one transaction writes at a time there, so nothing waits for a row");
         return Ok(());
     }
     own_database::drop_those_runs_left(driver, SLOW_PREFIX).await?;

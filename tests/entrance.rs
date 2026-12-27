@@ -523,10 +523,12 @@ async fn a_call_that_writes_is_logged_as_the_agent_and_a_suggestion_as_suggested
 }
 
 #[laravel::test(app = common::create)]
+#[expect(clippy::print_stderr, reason = "a test that runs nothing on this database says so")]
 async fn a_call_run_again_after_a_conflict_is_logged_by_what_its_last_attempt_did(
     app: Application,
 ) -> laravel::Result<()> {
     if db::default_connection()?.driver() != Driver::Postgres {
+        eprintln!("skipped except on Postgres: only there the tool can raise a conflict in the test's transaction");
         return Ok(());
     }
     User::named("Ada").await?;

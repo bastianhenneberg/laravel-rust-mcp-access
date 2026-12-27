@@ -148,10 +148,12 @@ async fn stored_areas() -> laravel::Result<Option<String>> {
 }
 
 #[laravel::test(app = stored_in_the_database)]
+#[expect(clippy::print_stderr, reason = "a test that runs nothing on this database says so")]
 async fn the_switches_are_saved_together_or_not_at_all(_app: Application) -> laravel::Result<()> {
     // A trigger makes the database refuse, and MySQL commits the test's transaction when one is created.
     let driver = laravel::db::default_connection()?.driver();
     if matches!(driver, Driver::MySql | Driver::MariaDb) {
+        eprintln!("skipped on MySQL and MariaDB: creating a trigger commits the test's transaction there");
         return Ok(());
     }
     McpSettings::current().await?.with_enabled(true).save().await?;
