@@ -1,7 +1,8 @@
 //! Agents' calls at an entrance at the same moment that hold each other up, each request on a connection of its own:
-//! two calls change the same two notes in opposite order, the database ends one of them, and the entrance runs it again.
-//! The tool suggests on the first attempt of each call and not on the next, so the log shows what the last attempt did.
-//! And a call past the entrance's time limit, on a database whose transactions commit, leaves nothing behind.
+//! two calls change the same two notes in opposite order, the database ends one of them, and the entrance runs it
+//! again. The tool suggests on the first attempt of each call and not on the next, so the log shows what the last
+//! attempt did. And a call past the entrance's time limit, on a database whose transactions commit, leaves nothing
+//! behind.
 //!
 //! Its own binary on databases of its own, as `conflicts.rs`.
 
@@ -26,8 +27,9 @@ use serde_json::{Map, Value};
 /// The beginning of the names of the test's own databases.
 const PREFIX: &str = "mcp_access_entrance_conflicts_";
 
-/// Changes the note `first` and then the note `second`, suggesting on the first attempt of each call: where the database
-/// locks rows, it changes `second` only once the other call holds it, so the two calls of a pair hold each other up.
+/// Changes the note `first` and then the note `second`, suggesting on the first attempt of each call: where the
+/// database locks rows, it changes `second` only once the other call holds it, so the two calls of a pair hold each
+/// other up.
 struct SuggestTwoNotes;
 
 /// How often [`SuggestTwoNotes`] ran, again runs included.

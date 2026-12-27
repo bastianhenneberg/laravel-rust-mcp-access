@@ -52,9 +52,9 @@ fn count_lookups() -> Arc<AtomicUsize> {
     lookups
 }
 
-// The crowds below are only as large as what they show needs. The test's database has a single connection, so each query
-// of a crowd wakes everyone who waits for it: twice the crowd takes four times as long, and a hundred at once ran into
-// the application's timeout on a busy machine.
+// The crowds below are only as large as what they show needs. The test's database has a single connection, so each
+// query of a crowd wakes everyone who waits for it: twice the crowd takes four times as long, and a hundred at once ran
+// into the application's timeout on a busy machine.
 
 /// How many guesses may be looked up at once: above the 30 failures a minute, so that both limits show.
 const GUESSES_AT_ONCE: u32 = 35;

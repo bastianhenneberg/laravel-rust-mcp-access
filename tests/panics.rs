@@ -1,5 +1,5 @@
-//! A tool that panics at `/mcp`, where no task of the entrance's catches it: the tool's error, and a call that writes in
-//! the log as failed.
+//! A tool that panics at `/mcp`, where no task of the entrance's catches it: the tool's error, and a call that writes
+//! in the log as failed.
 
 #[expect(
     dead_code,

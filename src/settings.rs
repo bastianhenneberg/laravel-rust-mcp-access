@@ -122,10 +122,10 @@ impl McpSettings {
     /// Stores the switches for every later request, all or none, and dispatches
     /// [`McpSettingsChanged`](crate::events::McpSettingsChanged) when they differ from what was stored.
     ///
-    /// Two changes at the same moment run one after the other where the feature store is the application's database, and
-    /// the second is compared with what the first stored. A request or command that read the switches before it saves
-    /// them, as with [`current`](Self::current), compares with what it read: the feature store reads a flag once per
-    /// request.
+    /// Two changes at the same moment run one after the other where the feature store is the application's database,
+    /// and the second is compared with what the first stored. A request or command that read the switches before it
+    /// saves them, as with [`current`](Self::current), compares with what it read: the feature store reads a flag once
+    /// per request.
     ///
     /// # Errors
     ///

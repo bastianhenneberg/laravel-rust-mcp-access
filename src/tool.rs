@@ -410,8 +410,8 @@ impl<U: McpHolder> fmt::Debug for Tools<U> {
 /// `patternProperties`, lets a client send any field. Only the fields of the call itself are checked, not those inside
 /// one of them, and only what `arguments` reads in the tool's own task counts as read, not in one it spawns.
 ///
-/// An enum can't be read with `arguments`. A tool that reads one from the [`Value`] itself has its fields checked by the
-/// schema alone: those of the variant sent, and of no other, may be sent.
+/// An enum can't be read with `arguments`. A tool that reads one from the [`Value`] itself has its fields checked by
+/// the schema alone: those of the variant sent, and of no other, may be sent.
 ///
 /// # Errors
 ///
