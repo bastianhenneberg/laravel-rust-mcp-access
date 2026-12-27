@@ -77,7 +77,7 @@ the log, the pages and signing in through OAuth. [UPGRADING.md](UPGRADING.md) ha
 
 ## If Laravel for Rust ships an MCP server
 
-Laravel for Rust 0.5 has no MCP server. A proposal that adds one,
+Laravel for Rust 0.7 has no MCP server. A proposal that adds one,
 [laravel/rust-framework#1142](https://github.com/laravel/rust-framework/pull/1142), is open; what it brings is settled
 only once it is merged. If it is merged, the endpoint and the protocol can move onto the framework's server, and
 what the framework doesn't bring stays here: areas, holders that tokens act for, the log and the pages. Such a move

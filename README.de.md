@@ -82,7 +82,7 @@ Englisch): Bereiche, Inhaber, Werkzeuge, das Protokoll, die Seiten und die Anmel
 
 ## Falls Laravel for Rust einen MCP-Server mitbringt
 
-Laravel for Rust 0.5 hat keinen MCP-Server. Ein Vorschlag, der einen bringt,
+Laravel for Rust 0.7 hat keinen MCP-Server. Ein Vorschlag, der einen bringt,
 [laravel/rust-framework#1142](https://github.com/laravel/rust-framework/pull/1142), ist offen; was er bringt, steht erst
 fest, wenn er übernommen ist. Wird er übernommen, können der Endpunkt und das Protokoll auf den Server des Frameworks
 umziehen, und was das Framework nicht bringt, bleibt hier: Bereiche, Inhaber, für die Tokens handeln, das Protokoll

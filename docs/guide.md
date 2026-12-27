@@ -847,6 +847,13 @@ Not by asking for the token: an agent calls without one, so `laravel_rust_api_to
 it, as in the browser, and a check such as `current_token().await.is_none_or(..)`, which keeps the powers to the browser
 and to tokens that may have them, gives them to every agent that acts as a super admin.
 
+**`token_can` doesn't limit a call over MCP.** The framework's `user.token_can("posts:write")`, such as in a policy a
+tool shares with a route, answers `true` in every tool, whatever the token may: the framework knows of a token only
+behind its own guards, and the endpoint checks its callers itself, before any guard. Behind `ApiTokenGuard`, the same
+policy does ask the token. So in what a tool calls, ask the token itself: `McpRequest::token()` or, without the request,
+`CurrentCaller::Token(token)`, each with `token.can(ability)`. The areas and `mcp:write` are checked before a tool runs
+and need no such check.
+
 # Tools
 
 A tool implements `Tool<User>`: its name (`area_action`), its area, its `Effect`, a description in the user's language,
