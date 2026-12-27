@@ -151,6 +151,10 @@ impl fmt::Display for ToolPanicked {
 impl std::error::Error for ToolPanicked {}
 
 /// Who sent an MCP request, as the request keeps it.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "there is one per call, and it is moved once: a box would cost more than it saves"
+)]
 enum Sender {
     Token(ApiToken),
     Agent(Agent),
@@ -176,6 +180,10 @@ pub enum CalledBy<'a> {
 /// It is [`CalledBy`] for code that gets no [`McpRequest`], such as a holder's own check of what they may do, and owns
 /// what it names. Like [`CalledBy`], a new way in, a new variant, is a breaking change.
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "there is one per call, and it is moved once: a box would cost more than it saves"
+)]
 pub enum CurrentCaller {
     /// A client with this token, with the abilities its holder may still grant.
     Token(ApiToken),
