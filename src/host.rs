@@ -26,19 +26,21 @@ pub(crate) enum Refused {
 /// Whether a request with `headers` to `uri` names the host of `app_url`, a loopback one or one of `trusted`. The port
 /// doesn't count.
 pub(crate) fn admit(trusted: &TrustedHosts, headers: &HeaderMap, uri: &Uri, app_url: &str) -> Result<(), Refused> {
-    let Some(named) = named_host(headers, uri) else {
+    let Some(named) = named_authority(headers, uri) else {
         return Err(Refused::Unreadable);
     };
+    let host = bare_host(named.host());
     let own = app_url.parse::<Uri>().ok().and_then(|url| url.host().map(bare_host));
-    let is_admitted = LOOPBACK.contains(&named.as_str()) || own.as_ref() == Some(&named) || trusted.trusts(&named);
+    // `trusts` takes the host as the request named it: it takes one dot off the end itself, and a second one stays.
+    let is_admitted = LOOPBACK.contains(&host.as_str()) || own.as_ref() == Some(&host) || trusted.trusts(named.host());
 
-    if is_admitted { Ok(()) } else { Err(Refused::Host(named)) }
+    if is_admitted { Ok(()) } else { Err(Refused::Host(host)) }
 }
 
-/// The host a request names, without its port and in lower case, where the framework finds it too: the one a trusted
-/// proxy forwards (the kernel removes the header from anyone else), else the `Host` header, else the authority, as
-/// HTTP/2 sends it. A `Host` sent twice, or one with user info or no host in it, names none.
-fn named_host(headers: &HeaderMap, uri: &Uri) -> Option<String> {
+/// The host a request names, with its port, where the framework finds it too: the one a trusted proxy forwards (the
+/// kernel removes the header from anyone else), else the `Host` header, else the authority, as HTTP/2 sends it. A
+/// `Host` sent twice, or one with user info or no host in it, names none.
+fn named_authority(headers: &HeaderMap, uri: &Uri) -> Option<Authority> {
     let authority = if let Some(forwarded) = headers.get(X_FORWARDED_HOST) {
         let first = forwarded.to_str().ok()?.split(',').next()?.trim();
         Authority::try_from(first).ok()?
@@ -50,11 +52,8 @@ fn named_host(headers: &HeaderMap, uri: &Uri) -> Option<String> {
             (Some(_), Some(_)) => return None,
         }
     };
-    if authority.as_str().contains('@') {
-        return None;
-    }
 
-    Some(bare_host(authority.host()))
+    (!authority.as_str().contains('@')).then_some(authority)
 }
 
 #[cfg(test)]
@@ -177,6 +176,8 @@ mod tests {
             &b"mcp.example.org"[..],
             b"a.tenants.example",
             b"a.b.tenants.example:8443",
+            b"mcp.example.org.",
+            b"a.tenants.example.",
             b"[::2]",
         ] {
             assert!(admitted(&trusted, &host(&[admitted_host])), "{admitted_host:?}");
@@ -186,6 +187,9 @@ mod tests {
             b"tenants.example",
             b"eviltenants.example",
             b".tenants.example",
+            b"mcp.example.org..",
+            b"mcp.example.org..:8443",
+            b"a.tenants.example..",
         ] {
             assert!(!admitted(&trusted, &host(&[refused])), "{refused:?}");
         }
