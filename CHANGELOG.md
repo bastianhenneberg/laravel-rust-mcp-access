@@ -4,6 +4,47 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.16.0 – 2026-12-27
+
+The package runs on `laravel-rust` 0.7. A tool whose arguments are an enum refuses the fields it doesn't have, and two
+changes of the switches at the same moment are told as what they are.
+
+### Upgrading
+
+This release requires `laravel-rust` 0.7. Upgrade the application to it first, as its `docs/upgrade.md` describes for
+0.6 and 0.7, and raise this dependency to `0.16` in the same step, with `laravel-rust-api-tokens` at 0.11 and
+`laravel-rust-oauth` at 0.13 if you use it: an application on `laravel-rust` 0.7 can't use a package built for 0.5.
+With `ui`, run `laravel mcp-access:ui`, then `laravel wayfinder:generate`, as after every update.
+
+- No table and no route parameter of this package has another name: the framework's new rules for plurals and
+  singulars (its 0.6) don't touch them. Look at your own models and resource routes, as its `docs/upgrade.md` says.
+- A tool whose schema has variants (`oneOf` or `anyOf`), such as `schema::<T>()` of an enum, now refuses a field that
+  the variant sent doesn't name. Name every field it reads in its schema, also a serde `alias`, which `schemars`
+  leaves out, or let a client send others with `additionalProperties: true`.
+- Don't rely on `user.token_can(…)`, which `laravel-rust` 0.6 brought, in what a tool calls: over MCP it is always
+  `true`. Ask the token, `McpRequest::token()` or `current_caller()`, with `can`. The areas and `mcp:write` are
+  checked as before.
+- The feature store gets one more flag, `mcp-access_changing`. It switches nothing.
+
+### Fixed
+
+- A field that the variant sent of an enum doesn't have gets `ARGUMENT_UNKNOWN`, as any other field a tool doesn't
+  know. It was passed over in silence, so that a misspelled field reported a success.
+- Switching MCP on while someone else switches it off is told as a change (`McpSettingsChanged`), on the settings page
+  and with `mcp-access:enable` and `mcp-access:disable`. What was stored before was read too early, so the event could
+  be missing, and a log of these events ended with "off" while MCP was on.
+- `/.well-known/oauth-protected-resource/mcp` says `Vary: X-Forwarded-Host`, as the authorization server's metadata
+  does: a shared cache behind a proxy could give one tenant the resource of another.
+
+### Changed
+
+- The rule for `trust_hosts` is `TrustedHosts` of `laravel-rust-support` 0.3, which `laravel-rust-oauth` uses, too.
+  The resource differs from before only where it differed from the authorization server's issuer, so that its tokens
+  didn't work: a request over `http` naming port 80 behind a proxy that ends TLS, an IPv6 address not in its shortest
+  form, and a host outside ASCII.
+- The wait over a limit is rounded up from the first nanosecond, as the framework's `Retry-After`.
+- `MenuItem` is that of `laravel-rust-support` 0.3.
+
 ## 0.15.2 – 2026-12-26
 
 ### Fixed
