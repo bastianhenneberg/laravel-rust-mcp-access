@@ -1375,6 +1375,102 @@ async fn a_field_one_step_reads_or_the_schema_names_is_no_reason_to_refuse(app: 
     Ok(())
 }
 
+/// Finds the notes of a person or a team: its arguments are an enum, whose variants have fields of their own.
+struct FindNotes;
+
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Wanted {
+    User { user: i64 },
+    Team { team: i64, archived: Option<bool> },
+}
+
+impl Tool<User> for FindNotes {
+    fn name(&self) -> &'static str {
+        "notes_find"
+    }
+
+    fn area(&self) -> Area {
+        Area::Notes
+    }
+
+    fn effect(&self) -> Effect {
+        Effect::Reads
+    }
+
+    fn description(&self, _: &User) -> String {
+        "Finds notes.".to_owned()
+    }
+
+    fn input_schema(&self) -> serde_json::Map<String, Value> {
+        laravel_rust_mcp_access::schema::<Wanted>()
+    }
+
+    fn call<'a>(&'a self, _: &'a User, arguments: Value, _: &'a McpRequest) -> Called<'a> {
+        Box::pin(async move {
+            let wanted: Wanted = serde_json::from_value(arguments)?;
+
+            Ok(match wanted {
+                Wanted::User { user } => json!({ "user": user }),
+                Wanted::Team { team, archived } => json!({ "team": team, "archived": archived }),
+            })
+        })
+    }
+}
+
+/// The test application with a tool whose arguments are an enum.
+fn finding() -> Application {
+    common::configure_with_tools(|provider| provider, common::api_tokens(), || vec![Arc::new(FindNotes)])
+        .refresh_database()
+        .create()
+}
+
+#[laravel::test(app = finding)]
+async fn a_field_the_variant_sent_doesnt_have_is_refused_by_name(app: Application) -> laravel::Result<()> {
+    let token = User::named("Ada")
+        .await?
+        .token(&[Area::Notes], Access::ReadWrite)
+        .await?;
+    let find = async |arguments: Value| {
+        rpc(
+            &app,
+            &token,
+            "tools/call",
+            json!({ "name": "notes_find", "arguments": arguments }),
+        )
+        .await
+        .json()
+    };
+
+    for (arguments, unknown) in [
+        (json!({ "kind": "user", "user": 5, "naem": "x" }), "naem"),
+        (json!({ "kind": "user", "user": 5, "team": 3 }), "team"),
+        (
+            json!({ "kind": "team", "team": 3, "archived": true, "user": 5 }),
+            "user",
+        ),
+    ] {
+        let answer = find(arguments).await;
+        assert_eq!(
+            answer.pointer("/result/structuredContent/errors"),
+            Some(&json!({ unknown: [ARGUMENT_UNKNOWN] })),
+            "{answer}"
+        );
+    }
+    for (arguments, found) in [
+        (json!({ "kind": "user", "user": 5 }), json!({ "user": 5 })),
+        (
+            json!({ "kind": "team", "team": 3, "archived": true }),
+            json!({ "team": 3, "archived": true }),
+        ),
+    ] {
+        let answer = find(arguments).await;
+        assert_eq!(answer.pointer("/result/structuredContent"), Some(&found), "{answer}");
+    }
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn arguments_of_null_are_refused_before_any_tool_is_looked_up(app: Application) -> laravel::Result<()> {
     let token = User::named("Ada")

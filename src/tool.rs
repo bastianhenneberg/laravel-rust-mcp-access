@@ -410,6 +410,9 @@ impl<U: McpHolder> fmt::Debug for Tools<U> {
 /// `patternProperties`, lets a client send any field. Only the fields of the call itself are checked, not those inside
 /// one of them, and only what `arguments` reads in the tool's own task counts as read, not in one it spawns.
 ///
+/// An enum can't be read with `arguments`. A tool that reads one from the [`Value`] itself has its fields checked by the
+/// schema alone: those of the variant sent, and of no other, may be sent.
+///
 /// # Errors
 ///
 /// [`InvalidInput`] when the arguments break `T`'s rules, or, with [`ARGUMENTS_UNREADABLE`] under the field, don't
@@ -490,7 +493,7 @@ tokio::task_local! {
 /// The fields of a tool's call, those its schema names and those [`arguments`] read.
 struct Reading {
     sent: Vec<String>,
-    declared: Vec<String>,
+    declared: BTreeSet<String>,
     read: RefCell<BTreeSet<String>>,
 }
 
@@ -520,11 +523,13 @@ pub(crate) async fn refusing_unknown_fields(
     sent: &Value,
     call: impl Future<Output = laravel::Result<Value>>,
 ) -> laravel::Result<Value> {
-    let Some(declared) = declared(schema) else {
+    let nothing = Map::new();
+    let sent = sent.as_object().unwrap_or(&nothing);
+    let Some(declared) = declared(schema, sent) else {
         return call.await;
     };
     let reading = Reading {
-        sent: sent.as_object().into_iter().flat_map(Map::keys).cloned().collect(),
+        sent: sent.keys().cloned().collect(),
         declared,
         read: RefCell::default(),
     };
@@ -537,27 +542,64 @@ pub(crate) async fn refusing_unknown_fields(
     .await
 }
 
-/// The names of the fields `schema` lists, unless it lets a client send others: also when it neither lists any nor says
-/// `additionalProperties: false`.
-fn declared(schema: &Map<String, Value>) -> Option<Vec<String>> {
+/// The fields `schema` lets `sent` have, unless it lets a client send others: also when it neither lists any nor says
+/// `additionalProperties: false`. Of an enum's variants those count that `sent` could be, by the constants they name
+/// such as their tag, or all when it could be none.
+fn declared(schema: &Map<String, Value>, sent: &Map<String, Value>) -> Option<BTreeSet<String>> {
     let others = schema.get("additionalProperties");
-    let allows_others =
-        others.is_some_and(|others| *others != Value::Bool(false)) || schema.contains_key("patternProperties");
-    if allows_others {
+    if others.is_some_and(|others| *others != Value::Bool(false)) || schema.contains_key("patternProperties") {
         return None;
     }
 
-    match schema.get("properties").and_then(Value::as_object) {
-        Some(properties) => Some(properties.keys().cloned().collect()),
-        None => others.map(|_| Vec::new()),
+    let own = schema.get("properties").and_then(Value::as_object);
+    let mut fields: BTreeSet<String> = own.into_iter().flat_map(Map::keys).cloned().collect();
+    let variants = variants(schema, sent);
+    for variant in &variants {
+        match declared(variant, sent) {
+            Some(theirs) => fields.extend(theirs),
+            // Beside the schema's own fields, a variant that names none only says which of them go together.
+            None if own.is_some() && variant.keys().all(|keyword| keyword == "required") => {}
+            None => return None,
+        }
     }
+
+    (own.is_some() || others.is_some() || !variants.is_empty()).then_some(fields)
+}
+
+/// The variants of `schema` that `sent` could be, or all when it could be none.
+fn variants<'a>(schema: &'a Map<String, Value>, sent: &Map<String, Value>) -> Vec<&'a Map<String, Value>> {
+    let all: Vec<_> = ["oneOf", "anyOf"]
+        .iter()
+        .filter_map(|keyword| schema.get(*keyword)?.as_array())
+        .flatten()
+        .filter_map(Value::as_object)
+        .collect();
+    let fitting: Vec<_> = all.iter().copied().filter(|variant| could_be(variant, sent)).collect();
+
+    if fitting.is_empty() { all } else { fitting }
+}
+
+/// Whether `variant` is an object and `sent` has no other value where it names a constant.
+fn could_be(variant: &Map<String, Value>, sent: &Map<String, Value>) -> bool {
+    let is_object = variant.get("type").is_none_or(|kind| *kind == "object");
+    let mut properties = variant
+        .get("properties")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten();
+
+    is_object
+        && properties.all(|(name, property)| match (property.get("const"), sent.get(name)) {
+            (Some(constant), Some(value)) => constant == value,
+            _ => true,
+        })
 }
 
 /// The JSON Schema of `T` as a tool's [`input_schema`](Tool::input_schema), derived with `schemars`, and saying with
 /// `additionalProperties: false` that a call with a field it doesn't name is refused.
 ///
 /// The schema of an enum doesn't say so: its fields stand in the `oneOf` of its variants, which `additionalProperties`
-/// beside it would all rule out.
+/// beside it would all rule out. A field the variant sent doesn't have is refused all the same.
 ///
 /// ```no_run
 /// # use laravel::validation::Validate;
@@ -600,7 +642,7 @@ pub fn schema<T: JsonSchema>() -> Map<String, Value> {
 mod tests {
     use laravel::axum::http::Request;
 
-    use serde_json::{Value, json};
+    use serde_json::{Map, Value, json};
 
     use super::{CalledBy, Effect, McpRequest, declared, schema};
     use crate::audit::Outcome;
@@ -608,7 +650,10 @@ mod tests {
 
     #[test]
     fn a_schema_declares_its_properties_unless_it_lets_a_client_send_others() {
-        let declares = |schema: Value| declared(schema.as_object().expect("an object"));
+        let declares = |schema: Value| {
+            let fields = declared(schema.as_object().expect("an object"), &Map::new())?;
+            Some(fields.into_iter().collect())
+        };
         let names = Some(vec!["name".to_owned()]);
 
         assert_eq!(declares(json!({ "properties": { "name": {} } })), names);
@@ -618,19 +663,26 @@ mod tests {
         );
         assert_eq!(declares(json!({ "properties": {} })), Some(Vec::new()));
         assert_eq!(declares(json!({ "additionalProperties": false })), Some(Vec::new()));
+        assert_eq!(
+            declares(json!({ "properties": { "name": {} }, "anyOf": [{ "required": ["name"] }, { "required": [] }] })),
+            names
+        );
         for open in [
             json!({ "type": "object" }),
             json!({}),
             json!({ "properties": { "name": {} }, "additionalProperties": true }),
             json!({ "properties": { "name": {} }, "additionalProperties": { "type": "string" } }),
             json!({ "properties": { "name": {} }, "patternProperties": { "^x-": {} } }),
+            json!({ "properties": { "name": {} }, "anyOf": [{ "$ref": "#/$defs/More" }] }),
+            json!({ "oneOf": [{ "properties": { "name": {} } }, { "type": "object" }] }),
+            json!({ "oneOf": [{ "properties": { "name": {} } }, { "additionalProperties": { "type": "string" } }] }),
         ] {
             assert_eq!(declares(open.clone()), None, "{open}");
         }
     }
 
     #[test]
-    fn the_schema_of_a_struct_refuses_other_fields_and_that_of_an_enum_leaves_its_variants_theirs() {
+    fn the_schema_of_a_struct_refuses_other_fields_and_that_of_an_enum_those_of_no_variant_sent() {
         #[derive(schemars::JsonSchema)]
         #[expect(
             clippy::empty_structs_with_brackets,
@@ -639,16 +691,48 @@ mod tests {
         struct Nothing {}
 
         #[derive(schemars::JsonSchema)]
-        #[serde(tag = "kind")]
+        #[serde(tag = "kind", rename_all = "snake_case")]
         #[expect(dead_code, reason = "only its schema is read")]
         enum Target {
             User { user: i64 },
             Team { team: i64 },
         }
 
+        #[derive(schemars::JsonSchema)]
+        #[expect(dead_code, reason = "only its schema is read")]
+        enum Written {
+            #[schemars(rename = "note")]
+            Note { body: String },
+            #[schemars(rename = "nothing")]
+            Nothing,
+        }
+
         assert_eq!(schema::<Nothing>()["type"], "object");
-        assert_eq!(declared(&schema::<Nothing>()), Some(Vec::new()));
-        assert!(!schema::<Target>().contains_key("additionalProperties"));
+        let lets_send = |schema: &Map<String, Value>, sent: Value| {
+            let fields = declared(schema, sent.as_object().expect("an object"))?;
+            Some(fields.into_iter().collect::<Vec<_>>().join(" "))
+        };
+        assert_eq!(lets_send(&schema::<Nothing>(), json!({})).as_deref(), Some(""));
+
+        let target = schema::<Target>();
+        assert!(!target.contains_key("additionalProperties"));
+        for (sent, fields) in [
+            (json!({ "kind": "user", "naem": "x" }), "kind user"),
+            (json!({ "kind": "team", "user": 5 }), "kind team"),
+            (json!({ "kind": "robot" }), "kind team user"),
+            (json!({}), "kind team user"),
+        ] {
+            assert_eq!(lets_send(&target, sent.clone()).as_deref(), Some(fields), "{sent}");
+        }
+        let optional = schema::<Option<Target>>();
+        assert_eq!(
+            lets_send(&optional, json!({ "kind": "team" })).as_deref(),
+            Some("kind team")
+        );
+        assert_eq!(
+            lets_send(&schema::<Written>(), json!({ "note": {} })).as_deref(),
+            Some("note")
+        );
     }
 
     #[test]

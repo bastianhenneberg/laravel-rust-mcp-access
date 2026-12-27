@@ -882,6 +882,8 @@ mail it dispatched included. A tool that does what that transaction doesn't undo
 calling another service, calls `refuse_unknown_arguments()` after its last `arguments` and before it does so. A tool
 whose schema sets `additionalProperties` to anything but `false`, or has `patternProperties`, takes any field. Only the
 fields of the call itself are checked, not those inside one of them. `schema::<T>()` says `additionalProperties: false`.
+`arguments` takes no enum: a tool that reads one from the arguments itself has the fields checked by its schema, where
+those of the variant sent, and of no other, may be sent.
 Arguments that aren't an object, `null` included, are refused by the protocol with `-32602` before any tool is looked
 up, so they tell nothing about which tools there are; leave `arguments` out for none. Errors become the client's answer.
 A `4xx` turns the call away and is logged as denied, not reported: the client reads the reason it gives, such as
