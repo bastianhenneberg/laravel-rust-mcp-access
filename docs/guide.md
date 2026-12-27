@@ -1,11 +1,11 @@
 # Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.5 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switches
+- `laravel-rust` 0.7 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switches
   are kept
 - `laravel-rust-api-tokens` 0.10, set up as [its guide](https://docs.rs/laravel-rust-api-tokens) says, for the same
   holder type
-- With `ui`: `laravel-rust-wayfinder` 0.5 in the application, with its `WayfinderServiceProvider`, for the
+- With `ui`: `laravel-rust-wayfinder` 0.6 in the application, with its `WayfinderServiceProvider`, for the
   pages' types
 - `schemars` 1, to derive the schema of your tools' arguments
 - A `users` table, or whatever holds your tokens. PostgreSQL, MySQL 8.4, MariaDB 11.8 and SQLite are tested.
