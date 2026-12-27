@@ -12,12 +12,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use common::{Area, User};
 use laravel::db::{self, Driver};
-use laravel::feature;
+use laravel::event;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::ApiToken;
-use laravel_rust_mcp_access::{Access, AreaState, McpAction, McpSettings, endpoint};
+use laravel_rust_mcp_access::events::McpSettingsChanged;
+use laravel_rust_mcp_access::{Access, AreaState, McpAction, McpSettings};
 use own_database::until_waiting;
 use serde_json::Value;
 
@@ -167,7 +168,10 @@ async fn saving_the_settings_keeps_what_another_build_stored_meanwhile(_app: App
         let holds = AtomicBool::new(false);
 
         let theirs = db::transaction(async |_| {
-            feature::activate(endpoint).await?;
+            db::table("features")
+                .filter(db::col("name").eq("mcp-access_changing"))
+                .update(db::values! { value: "true" })
+                .await?;
             holds.store(true, Ordering::SeqCst);
             until_waiting(1).await?;
             db::table("features")
@@ -196,6 +200,61 @@ async fn saving_the_settings_keeps_what_another_build_stored_meanwhile(_app: App
             .unwrap_or_default();
         let stored: Value = serde_json::from_str(&stored)?;
         assert_eq!(stored, json!({ "billing": "off", "notes": "read_only" }));
+
+        Ok(())
+    })
+    .await
+}
+
+/// Switches MCP off in a transaction that ends only once `on` waits, which switches it on again: what the events of the
+/// two say, from `is_enabled` before to `is_enabled` after.
+async fn switched_off_and_on_at_once(on: impl Future<Output = ()>) -> laravel::Result<Vec<(bool, bool)>> {
+    McpSettings::current().await?.with_enabled(true).save().await?;
+    let events = event::fake();
+    let holds = AtomicBool::new(false);
+
+    let off = db::transaction(async |_| {
+        McpSettings::current().await?.with_enabled(false).save().await?;
+        holds.store(true, Ordering::SeqCst);
+        until_waiting(1).await
+    });
+    let on = async {
+        while !holds.load(Ordering::SeqCst) {
+            laravel::task::sleep(20.milliseconds()).await;
+        }
+        on.await;
+    };
+    let (off, ()) = Box::pin(async { laravel::task::join!(off, on) }).await;
+    off?;
+
+    Ok(events
+        .dispatched::<McpSettingsChanged>()
+        .iter()
+        .map(|event| (event.before.is_enabled(), event.after.is_enabled()))
+        .collect())
+}
+
+#[laravel::test(app = beside_the_test_database)]
+async fn switching_on_while_another_switches_off_is_told_as_the_change_it_is(_app: Application) -> laravel::Result<()> {
+    on_own_database("mcp_access_switched_", async |app| {
+        let (olga, ..) = an_administrator_and_a_token().await?;
+
+        let on_the_page = switched_off_and_on_at_once(async {
+            app.put("/admin/mcp/settings")
+                .header("accept", "application/json")
+                .acting_as(&olga)
+                .json(json!({ "enabled": true, "areas": {} }))
+                .await
+                .assert_ok();
+        })
+        .await?;
+        let in_the_console = switched_off_and_on_at_once(async {
+            app.command("mcp-access:enable").await.assert_successful();
+        })
+        .await?;
+
+        assert_eq!(on_the_page, [(true, false), (false, true)]);
+        assert_eq!(in_the_console, [(true, false), (false, true)]);
 
         Ok(())
     })

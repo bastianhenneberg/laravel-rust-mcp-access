@@ -10,6 +10,9 @@ use crate::area::{Areas, McpArea};
 use crate::events::McpSettingsChanged;
 use crate::switch::endpoint;
 
+/// How often a change of the switches is tried when the database ends it for a conflict with another.
+const CONFLICT_ATTEMPTS: u32 = 3;
+
 /// How far tokens reach into an [area](McpArea), as the installation's administrator switched it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "McpAreaState"))]
@@ -119,6 +122,11 @@ impl McpSettings {
     /// Stores the switches for every later request, all or none, and dispatches
     /// [`McpSettingsChanged`](crate::events::McpSettingsChanged) when they differ from what was stored.
     ///
+    /// Two changes at the same moment run one after the other where the feature store is the application's database, and
+    /// the second is compared with what the first stored. A request or command that read the switches before it saves
+    /// them, as with [`current`](Self::current), compares with what it read: the feature store reads a flag once per
+    /// request.
+    ///
     /// # Errors
     ///
     /// When the feature store can't be read or written, or a listener of the event fails.
@@ -134,15 +142,8 @@ impl McpSettings {
     }
 
     async fn store(self, declared: Option<&Areas>) -> laravel::Result<()> {
-        let enabled = feature::active(endpoint).await?;
-        Box::pin(db::transaction(async |_| {
-            // Written first, so that another save waits here and the areas are read as it left them.
-            if self.enabled {
-                feature::activate(endpoint).await?;
-            } else {
-                feature::deactivate(endpoint).await?;
-            }
-            let before = Self::current().await?.with_enabled(enabled);
+        Box::pin(db::transaction_with_attempts(CONFLICT_ATTEMPTS, async |_| {
+            let before = Self::held().await?;
             let mut after = self.clone();
             if let Some(declared) = declared {
                 after.areas.retain(|name, _| declared.find(name).is_some());
@@ -151,11 +152,41 @@ impl McpSettings {
                     .areas
                     .extend(elsewhere.map(|(name, state)| (name.clone(), *state)));
             }
+            after.switch_endpoint().await?;
             feature::activate_with(area_states, serde_json::to_value(&after.areas)?).await?;
 
             McpSettingsChanged::dispatch_if_changed(before, after).await
         }))
         .await
+    }
+
+    /// Switches MCP as a whole on or off for every later request, as the console does, and leaves the areas' states as
+    /// they are stored. Dispatches [`McpSettingsChanged`](crate::events::McpSettingsChanged) when that changes it.
+    pub(crate) async fn switch(enabled: bool) -> laravel::Result<()> {
+        Box::pin(db::transaction_with_attempts(CONFLICT_ATTEMPTS, async |_| {
+            let before = Self::held().await?;
+            let after = before.clone().with_enabled(enabled);
+            after.switch_endpoint().await?;
+
+            McpSettingsChanged::dispatch_if_changed(before, after).await
+        }))
+        .await
+    }
+
+    /// The switches as the last change left them, once no other change is under way: the next one waits until this
+    /// transaction ends. Read before that, `before` in the event could be what another change had already replaced.
+    async fn held() -> laravel::Result<Self> {
+        feature::activate(changing).await?;
+
+        Self::current().await
+    }
+
+    async fn switch_endpoint(&self) -> laravel::Result<()> {
+        if self.enabled {
+            feature::activate(endpoint).await
+        } else {
+            feature::deactivate(endpoint).await
+        }
     }
 
     /// Whether `other` switches MCP and every area as these do, whether an area that is on is stored as on or not at
@@ -232,5 +263,11 @@ async fn area_states() -> laravel::Result<Option<Value>> {
 /// Whether area states were stored once, so that states the store can't read are told apart from none at all.
 #[flag(name = "mcp-access_areas_stored")]
 fn areas_stored() -> bool {
+    false
+}
+
+/// Tells nothing: every change of the switches writes it first, so that its row is the lock they wait for.
+#[flag(name = "mcp-access_changing")]
+fn changing() -> bool {
     false
 }

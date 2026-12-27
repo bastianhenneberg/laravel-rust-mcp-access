@@ -489,7 +489,8 @@ either, so a later build finds those areas on, as 0.6.0 did. States not stored a
 ever stored is every area on. `mcp-access_areas_stored` notes that some were, set by the first read through
 `McpSettings` (the settings page, issuing a token, any MCP request), also for states an earlier version stored. Until
 then, states that break or are deleted count as never stored and open every area: an application that reads only
-`feature::all()`, as for its shared features, stores the states without the note.
+`feature::all()`, as for its shared features, stores the states without the note. `mcp-access_changing` says nothing:
+every change of the switches writes it first, so that two at the same moment run one after the other.
 
 `laravel_rust_mcp_access::menu().await?` lists the package's pages you mounted, for your menu, with their label key,
 link and flag, and only the settings while MCP is off. Show the token pages to whom `may_oversee` lets in, and the

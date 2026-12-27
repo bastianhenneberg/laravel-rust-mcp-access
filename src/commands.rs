@@ -2,11 +2,9 @@
 //! tokens, issued, listed and revoked with the `api-tokens:` commands.
 
 use laravel::console::{Console, command};
-use laravel::{db, feature};
 
 use crate::audit::LogKeeping;
-use crate::events::McpSettingsChanged;
-use crate::{McpAction, McpSettings, Origin, endpoint};
+use crate::{McpAction, McpSettings, Origin};
 
 /// Show the latest entries of the MCP log.
 #[command("mcp-access:log")]
@@ -70,7 +68,7 @@ async fn prune_old() -> laravel::Result<u64> {
 /// Switch MCP on: the endpoint answers, and tokens work again.
 #[command("mcp-access:enable")]
 pub async fn enable(console: &mut Console) -> laravel::Result<()> {
-    switch(true).await?;
+    McpSettings::switch(true).await?;
     console.success("MCP is on.");
 
     Ok(())
@@ -79,23 +77,8 @@ pub async fn enable(console: &mut Console) -> laravel::Result<()> {
 /// Switch MCP off: the endpoint answers as a path that doesn't exist; tokens rest until it is on again.
 #[command("mcp-access:disable")]
 pub async fn disable(console: &mut Console) -> laravel::Result<()> {
-    switch(false).await?;
+    McpSettings::switch(false).await?;
     console.success("MCP is off.");
 
     Ok(())
-}
-
-async fn switch(enabled: bool) -> laravel::Result<()> {
-    db::transaction(async |_| {
-        let before = McpSettings::current().await?;
-        if enabled {
-            feature::activate(endpoint).await?;
-        } else {
-            feature::deactivate(endpoint).await?;
-        }
-
-        let after = before.clone().with_enabled(enabled);
-        McpSettingsChanged::dispatch_if_changed(before, after).await
-    })
-    .await
 }
