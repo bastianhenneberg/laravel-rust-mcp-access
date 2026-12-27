@@ -1879,6 +1879,8 @@ dependencies = [
 [[package]]
 name = "laravel-rust-api-tokens"
 version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "acf315af7544e957fbd4b733169b89a790d03f0158543f5ac69d4600cd57f8a4"
 dependencies = [
  "anyhow",
  "crc32fast",
@@ -2291,6 +2293,8 @@ dependencies = [
 [[package]]
 name = "laravel-rust-oauth"
 version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ebcd91c8581a59d951d929f75806648f54516381ce56d5f1c50115ca3f2f167"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
