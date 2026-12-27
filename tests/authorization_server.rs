@@ -228,6 +228,7 @@ async fn the_endpoint_publishes_who_issues_its_tokens(app: Application) -> larav
     response
         .assert_ok()
         .assert_header("cache-control", "public, max-age=3600")
+        .assert_header("vary", "X-Forwarded-Host")
         .assert_json(json!({
             "resource": laravel::url::to("/mcp"),
             "authorization_servers": [ISSUER],

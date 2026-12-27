@@ -2,7 +2,7 @@
 //! for an application whose clients may also sign in through an authorization server.
 
 use laravel::config::app::App;
-use laravel::http::header::{CACHE_CONTROL, WWW_AUTHENTICATE};
+use laravel::http::header::{CACHE_CONTROL, VARY, WWW_AUTHENTICATE};
 use laravel::lang;
 use laravel::prelude::*;
 use laravel_rust_api_tokens::{Ability, ApiToken, Rejection, UNAUTHENTICATED};
@@ -103,7 +103,10 @@ pub(crate) async fn metadata<A: McpArea>(
 
     Ok(Json(metadata)
         .into_response()
-        .with_header(CACHE_CONTROL, "public, max-age=3600"))
+        .with_header(CACHE_CONTROL, "public, max-age=3600")
+        // The resource follows the host, which behind a trusted proxy is the forwarded one: a shared cache keeps one
+        // copy per forwarded host too, as it does per `Host`.
+        .with_header(VARY, "X-Forwarded-Host"))
 }
 
 /// The answer to a request the endpoint doesn't let in. With an authorization server, a missing or failing token is
