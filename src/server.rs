@@ -19,7 +19,7 @@ use laravel::rate_limit::{self, Limit, TooManyAttempts};
 use laravel::task;
 use laravel::validation::InvalidInput;
 use laravel_rust_api_tokens::{ApiToken, Authentication, Rejection, authenticate_for};
-use laravel_rust_support::{TrustedHosts, seconds_to_wait};
+use laravel_rust_support::{TrustedHosts, is_transaction_conflict, seconds_to_wait};
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResult, ContentBlock, DiscoverResult, ErrorCode, ErrorData,
     Implementation, InitializeResult, ListToolsResult, ProtocolVersion, RequestId, ServerCapabilities,
@@ -723,15 +723,7 @@ fn conflict_in(error: &laravel::Error) -> Option<&db::ServerError> {
     error
         .downcast_ref::<db::DatabaseError>()
         .and_then(db::DatabaseError::as_server_error)
-        .filter(|server| {
-            matches!(
-                server.kind,
-                db::ErrorKind::Deadlock
-                    | db::ErrorKind::SerializationFailure
-                    | db::ErrorKind::Busy
-                    | db::ErrorKind::Locked
-            ) || matches!(server.mysql_errno, Some(1020 | 1205 | 1213))
-        })
+        .filter(|server| is_transaction_conflict(server.code.as_deref(), server.mysql_errno))
 }
 
 /// The words a framework's policy uses when it says no without a reason of its own.

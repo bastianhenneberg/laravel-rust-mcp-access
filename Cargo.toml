@@ -71,7 +71,7 @@ unicode-general-category = "1.1"
 # which fields of a tool's arguments are secrets, the same list as the audit log, the monitor and the developer
 # tools; the issuer under each host the application trusts, the same rule as the authorization server's; and
 # `laravel mcp-access:ui` with `assert_ui_current`.
-laravel-rust-support = "0.3.0"
+laravel-rust-support = "0.3.1"
 # The framework logs through tracing (MIT) and brings it along: a warning when a stored switch can't be read.
 tracing = "0.1"
 # Writes the TypeScript of the types pages show, only with the `typescript` feature (MIT, the most used
@@ -105,7 +105,7 @@ tower = { version = "0.5", features = ["util"] }
 anyhow = "1"
 # The authorization server of the same author that `authorized_here` is for (MIT): a test has both name one issuer and
 # one resource under every host, as a client compares them.
-laravel-rust-oauth = "0.13.0"
+laravel-rust-oauth = "0.14.0"
 
 # Lint set of the Pragmatic Rust Guidelines (M-STATIC-VERIFICATION), plus the rules of AGENTS.md.
 [lints.rust]
