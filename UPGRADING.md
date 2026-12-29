@@ -3,6 +3,30 @@
 Each step raises this package by one minor version; going further, take them one after another. The
 [CHANGELOG](CHANGELOG.md) lists every change.
 
+## From 0.15 to 0.16
+
+This release requires `laravel-rust` 0.7. Upgrade the application to it first, as its `docs/upgrade.md` describes for
+0.6 and 0.7, and raise this dependency to `0.16` in the same step, with `laravel-rust-api-tokens` at 0.11 and
+`laravel-rust-oauth` at 0.13 or later if you use it. With `ui`, run `laravel mcp-access:ui`, then
+`laravel wayfinder:generate`. No table and no route parameter changes.
+
+1. A tool whose schema has variants (`oneOf` or `anyOf`), such as `schema::<T>()` of an enum, refuses a field that the
+   variant sent doesn't name. Name every field it reads in its schema, also a serde `alias`, which `schemars` leaves
+   out, or let a client send others with `additionalProperties: true`.
+2. Don't rely on `user.token_can(…)` in what a tool calls: over MCP it is always `true`. Ask the token,
+   `McpRequest::token()` or `current_caller()`, with `can`. The areas and `mcp:write` are checked as before.
+
+## From 0.14 to 0.15
+
+Raise this dependency to `0.15` together with `laravel-rust-api-tokens` 0.10 (see its CHANGELOG), and
+`laravel-rust-oauth` to 0.12 if you use it. With `ui`, run `laravel mcp-access:ui`, then `laravel wayfinder:generate`.
+
+1. Wrap the label of each area's ability in `text!`, which `laravel-rust-api-tokens` re-exports:
+   `Ability::new("notes", text!("Notes"))` in place of `Ability::new("notes", "areas.notes")`. A label that was a key of
+   a translation becomes its English text; share the translation under that text with your pages.
+2. `WRITE.label()` and `OfferedArea::label` are a `Text`: `label.english()` is the string they were, and
+   `lang::get!(label.english())` says it in the request's language.
+
 ## From 0.13 to 0.14
 
 Raise this dependency to `0.14` and run `laravel migrate`: a migration adds the agent's columns to `mcp_actions`. With

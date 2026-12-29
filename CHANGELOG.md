@@ -4,6 +4,39 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+A settings page left open no longer switches MCP back on that someone else switched off meanwhile.
+
+### Upgrading
+
+With `ui`, run `laravel mcp-access:ui`, then `laravel wayfinder:generate`, as after every update: only the new page
+sends single switches. A client of your own that sends `PUT /mcp/settings` with switches it read a while ago has the
+same trap; let it send `PATCH` with those it moves. No table changes.
+
+An application that lists the wording of the package's toasts itself gets one more key,
+`mcp-access.settings.changed_meanwhile`.
+
+### Security
+
+- The settings page sends only the switch that was moved. It sent all of them as it showed them with every click, so a
+  page open since before someone switched MCP or an area off switched it on again, without a question.
+
+### Added
+
+- `PATCH /mcp/settings` moves the switches it names and leaves the others as they are stored. With `enabled_seen` and
+  `areas_seen`, the state the client showed before, a switch someone else moved to another state since is refused with
+  `409` and `SETTINGS_CHANGED`, on the page with a toast, instead of overwritten. `PUT` still replaces them all.
+
+### Fixed
+
+- `McpSettingsChanged`, and so the entry of an audit log that listens to it, is no longer missing when the database
+  ended the first attempt to store a switch for another transaction, as in a deadlock.
+- The log keeps the arguments of a tool whose schema has variants, such as an enum's. The entry had none of the
+  variants' fields.
+- UPGRADING.md has the steps to 0.15 and 0.16, and the guide says that `laravel feature:purge` without names switches
+  MCP and every area on again.
+
 ## 0.16.0 – 2026-12-27
 
 The package runs on `laravel-rust` 0.7. A tool whose arguments are an enum refuses the fields it doesn't have, and two

@@ -492,6 +492,11 @@ then, states that break or are deleted count as never stored and open every area
 `feature::all()`, as for its shared features, stores the states without the note. `mcp-access_changing` says nothing:
 every change of the switches writes it first, so that two at the same moment run one after the other.
 
+`laravel feature:purge` without names deletes the stored value of every flag, these too, and with them the note that
+states were stored. MCP and every area are then on again, whatever was switched off, and no event tells it. To clean up
+in a deployment, run `laravel feature:purge --except-defined`, which deletes only the flags the application no longer
+defines.
+
 `laravel_rust_mcp_access::menu().await?` lists the package's pages you mounted, for your menu, with their label key,
 link and flag, and only the settings while MCP is off. Show the token pages to whom `may_oversee` lets in, and the
 settings to whom `may_switch` does.
