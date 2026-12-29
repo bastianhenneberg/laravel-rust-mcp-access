@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import Settings from '../../pages/vendor/mcp-access/Settings';
 import { type MessageKey, messages } from '../../vendor/mcp-access/i18n';
 
-const save = vi.spyOn(router, 'put');
+const save = vi.spyOn(router, 'patch');
 
 describe.each(['de', 'en'])('Settings (%s)', (locale) => {
     const t = (key: string) => messages[locale][`mcp-access.settings.${key}` as MessageKey];
@@ -38,22 +38,22 @@ describe.each(['de', 'en'])('Settings (%s)', (locale) => {
         expect(screen.getByRole('radiogroup', { name: 'Administration' })).toBeTruthy();
     });
 
-    it('saves at once when MCP is switched off, keeping the areas', async () => {
+    it('saves at once when MCP is switched off, without the areas', async () => {
         await userEvent.click(screen.getByRole('switch', { name: t('enabled') }));
 
         expect(save).toHaveBeenCalledWith(
             '/admin/mcp/settings',
-            { enabled: false, areas: { notes: 'on', admin: 'off' } },
+            { enabled: false, enabled_seen: true },
             { preserveScroll: true },
         );
     });
 
-    it('saves at once when an area is switched to reading only', async () => {
+    it('saves at once when an area is switched to reading only, without the other switches', async () => {
         await userEvent.click(screen.getAllByRole('radio', { name: t('states.read_only') })[0]);
 
         expect(save).toHaveBeenCalledWith(
             '/admin/mcp/settings',
-            { enabled: true, areas: { notes: 'read_only', admin: 'off' } },
+            { areas: { notes: 'read_only' }, areas_seen: { notes: 'on' } },
             { preserveScroll: true },
         );
     });

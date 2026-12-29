@@ -1117,7 +1117,8 @@ are issued and revoked, also when the overview revokes one or all of a holder's.
 | --- | --- | --- | --- |
 | POST | `/mcp` | – | the endpoint, among the API routes |
 | GET | `/mcp/settings` | the settings page | the switches and every area with its state |
-| PUT | `/mcp/settings` | back to the page | the switches as stored |
+| PATCH | `/mcp/settings` | back to the page, with a toast | the switches as stored, or 409 |
+| PUT | `/mcp/settings` | back to the page, with a toast | the switches as stored |
 | GET | `/mcp/tokens` | everyone's tokens | the tokens with their filters and pages |
 | DELETE | `/mcp/tokens/{api_token}` | back, with a toast | 204 |
 | DELETE | `/mcp/holders/{kind}/{id}/tokens` | back, with a toast | 204 |
@@ -1125,8 +1126,15 @@ are issued and revoked, also when the overview revokes one or all of a holder's.
 
 `routes` mounts `/mcp`, `admin_routes` the token pages and `settings_routes` the settings.
 
-`/mcp/settings` takes `{ "enabled": true, "areas": { "notes": "read_only" } }`; an area not named is on, a name no area
-has is ignored. A client that asks for JSON (`Accept: application/json`) always gets JSON.
+Both take `{ "enabled": true, "areas": { "notes": "read_only" } }`; a name no area has is ignored. `PATCH` moves only
+the switches it names, as the settings page does. `PUT` replaces them all: `enabled` is required and an area not named is
+on, so a client that read them a while ago undoes what someone else switched off since.
+
+With `PATCH`, `enabled_seen` and `areas_seen` say how the client saw these switches before. One sent as it was seen
+isn't moved, so a form may send all its fields. One that someone else moved to another state meanwhile is left as it
+is: nothing is stored, and the answer is `409` with `SETTINGS_CHANGED`, or the page as it stands now with a toast.
+
+A client that asks for JSON (`Accept: application/json`) always gets JSON.
 
 # Console
 

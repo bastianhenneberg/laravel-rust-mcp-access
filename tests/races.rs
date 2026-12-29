@@ -274,6 +274,49 @@ async fn switching_on_while_another_switches_off_is_told_as_the_change_it_is(_ap
     .await
 }
 
+/// One administrator closes an area, and before that is committed another one, whose page still shows it on, limits it
+/// to reading: compared with what it was before, that would open it again.
+#[laravel::test(app = beside_the_test_database)]
+async fn a_switch_is_compared_with_what_another_change_leaves(_app: Application) -> laravel::Result<()> {
+    on_own_database("mcp_access_moved_", async |app| {
+        let (olga, ..) = an_administrator_and_a_token().await?;
+        McpSettings::current().await?.save().await?;
+        let holds = AtomicBool::new(false);
+
+        let closed = db::transaction(async |_| {
+            McpSettings::current()
+                .await?
+                .with_state(Area::Notes, AreaState::Off)
+                .save()
+                .await?;
+            holds.store(true, Ordering::SeqCst);
+            until_waiting(1).await
+        });
+        let limited = async {
+            while !holds.load(Ordering::SeqCst) {
+                laravel::task::sleep(20.milliseconds()).await;
+            }
+            app.patch("/admin/mcp/settings")
+                .header("accept", "application/json")
+                .acting_as(&olga)
+                .json(json!({ "areas": { "notes": "read_only" }, "areas_seen": { "notes": "on" } }))
+                .await
+        };
+        let (closed, limited) = Box::pin(async { laravel::task::join!(closed, limited) }).await;
+
+        closed?;
+        limited.assert_conflict();
+        app.get("/admin/mcp/settings")
+            .header("accept", "application/json")
+            .acting_as(&olga)
+            .await
+            .assert_json_path("areas.0.state", "off");
+
+        Ok(())
+    })
+    .await
+}
+
 /// Lets the database end the transaction as it does for another one: a serialization failure on PostgreSQL, a deadlock
 /// on MySQL and MariaDB.
 async fn meet_a_conflict() -> laravel::Result<()> {

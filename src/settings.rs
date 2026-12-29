@@ -156,7 +156,7 @@ impl McpSettings {
                     .extend(elsewhere.map(|(name, state)| (name.clone(), *state)));
             }
             after.switch_endpoint().await?;
-            feature::activate_with(area_states, serde_json::to_value(&after.areas)?).await?;
+            after.switch_areas().await?;
 
             McpSettingsChanged::dispatch_if_changed(before, after).await
         }))
@@ -166,15 +166,18 @@ impl McpSettings {
     /// Switches MCP as a whole on or off for every later request, as the console does, and leaves the areas' states as
     /// they are stored. Dispatches [`McpSettingsChanged`](crate::events::McpSettingsChanged) when that changes it.
     pub(crate) async fn switch(enabled: bool) -> laravel::Result<()> {
-        let first_read = OnceLock::new();
-        Box::pin(db::transaction_with_attempts(CONFLICT_ATTEMPTS, async |_| {
-            let before = Self::held(&first_read).await?;
-            let after = before.clone().with_enabled(enabled);
-            after.switch_endpoint().await?;
+        let enabled = Some(Switched {
+            to: enabled,
+            seen: None,
+        });
+        Changes {
+            enabled,
+            areas: BTreeMap::new(),
+        }
+        .store()
+        .await?;
 
-            McpSettingsChanged::dispatch_if_changed(before, after).await
-        }))
-        .await
+        Ok(())
     }
 
     /// The switches as the last change left them, once no other change is under way: the next one waits until this
@@ -231,6 +234,10 @@ impl McpSettings {
         }
     }
 
+    async fn switch_areas(&self) -> laravel::Result<()> {
+        feature::activate_with(area_states, serde_json::to_value(&self.areas)?).await
+    }
+
     /// Whether `other` switches MCP and every area as these do, whether an area that is on is stored as on or not at
     /// all.
     pub(crate) fn switches_like(&self, other: &Self) -> bool {
@@ -250,6 +257,79 @@ impl McpSettings {
     /// Whether no token reaches the area stored as `name` for now.
     pub(crate) fn closes(&self, name: &str) -> bool {
         !self.enabled || self.state_of(name) == AreaState::Off
+    }
+}
+
+/// A switch moved to a new state.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Switched<T> {
+    pub(crate) to: T,
+    /// The state whoever moved it saw before, if they said so.
+    pub(crate) seen: Option<T>,
+}
+
+impl<T: Copy + PartialEq> Switched<T> {
+    /// The state to store over `held`: a switch left as it was seen stays as it is held now. None when someone else
+    /// moved it to a third state meanwhile, which whoever moved it now hasn't seen.
+    fn over(self, held: T) -> Option<T> {
+        match self.seen {
+            Some(seen) if seen == self.to => Some(held),
+            Some(seen) if held != seen && held != self.to => None,
+            _ => Some(self.to),
+        }
+    }
+}
+
+/// The switches someone moved; every other stays as it is stored.
+#[derive(Debug, Default)]
+pub(crate) struct Changes {
+    pub(crate) enabled: Option<Switched<bool>>,
+    /// Each moved area by its name.
+    pub(crate) areas: BTreeMap<String, Switched<AreaState>>,
+}
+
+/// What became of [`Changes`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    Stored,
+    /// Nothing was stored: someone else had moved one of the switches since it was seen.
+    MovedMeanwhile,
+}
+
+impl Changes {
+    /// Stores the moved switches for every later request, all or none, over what the last change left, and dispatches
+    /// [`McpSettingsChanged`](crate::events::McpSettingsChanged) when that changes anything.
+    pub(crate) async fn store(self) -> laravel::Result<Outcome> {
+        let first_read = OnceLock::new();
+        Box::pin(db::transaction_with_attempts(CONFLICT_ATTEMPTS, async |_| {
+            let before = McpSettings::held(&first_read).await?;
+            let Some(after) = self.over(&before) else {
+                return Ok(Outcome::MovedMeanwhile);
+            };
+            after.switch_endpoint().await?;
+            if !self.areas.is_empty() {
+                after.switch_areas().await?;
+            }
+            McpSettingsChanged::dispatch_if_changed(before, after).await?;
+
+            Ok(Outcome::Stored)
+        }))
+        .await
+    }
+
+    /// `held` with the moved switches, or none when someone else moved one of them since it was seen.
+    fn over(&self, held: &McpSettings) -> Option<McpSettings> {
+        let mut after = held.clone();
+        if let Some(enabled) = self.enabled {
+            after.enabled = enabled.over(held.enabled)?;
+        }
+        for (name, state) in &self.areas {
+            after.areas.insert(name.clone(), state.over(held.state_of(name))?);
+        }
+        // Only what is switched away from on is kept.
+        after.areas.retain(|_, state| *state != AreaState::On);
+
+        Some(after)
     }
 }
 

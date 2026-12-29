@@ -6,7 +6,7 @@ use common::{Area, User};
 use laravel::db::Driver;
 use laravel::model::update;
 use laravel::testing::prelude::*;
-use laravel_rust_mcp_access::{Access, AreaState, McpSettings, menu};
+use laravel_rust_mcp_access::{Access, AreaState, McpSettings, SETTINGS_CHANGED, menu};
 
 async fn admin() -> laravel::Result<User> {
     let mut ada = User::named("Ada").await?;
@@ -29,6 +29,17 @@ async fn only_whom_the_application_lets_switch_finds_the_settings(app: Applicati
         .await
         .assert_not_found();
     app.put("/admin/mcp/settings")
+        .header("accept", "application/json")
+        .acting_as(&bob)
+        .json(json!({ "enabled": false }))
+        .await
+        .assert_not_found();
+    app.patch("/admin/mcp/settings")
+        .header("accept", "application/json")
+        .json(json!({ "enabled": false }))
+        .await
+        .assert_unauthorized();
+    app.patch("/admin/mcp/settings")
         .header("accept", "application/json")
         .acting_as(&bob)
         .json(json!({ "enabled": false }))
@@ -79,6 +90,193 @@ async fn switching_stores_only_what_differs_from_on_for_areas_that_exist(app: Ap
     let stored = McpSettings::current().await?;
     assert!(!stored.is_enabled());
     assert_eq!(serde_json::to_value(&stored)?["areas"], json!({ "notes": "read_only" }));
+
+    Ok(())
+}
+
+/// Sends `body` to move single switches, as whoever has had the page open for a while.
+async fn patch(app: &Application, admin: &User, body: serde_json::Value) -> laravel::testing::TestResponse {
+    app.patch("/admin/mcp/settings")
+        .header("accept", "application/json")
+        .acting_as(admin)
+        .json(body)
+        .await
+}
+
+/// What another administrator switches after the page was opened, each in a request of their own.
+async fn meanwhile(app: &Application, admin: &User, body: serde_json::Value) {
+    patch(app, admin, body).await.assert_ok();
+}
+
+#[laravel::test(app = stored_in_the_database)]
+async fn moving_one_switch_leaves_what_someone_else_switched_off_meanwhile(app: Application) -> laravel::Result<()> {
+    let ada = admin().await?;
+    let mut olga = User::named("Olga").await?;
+    update!(olga { is_admin: true }).await?;
+
+    // Ada's page shows MCP and every area on, when Olga switches MCP and the administration off.
+    meanwhile(&app, &olga, json!({ "enabled": false, "areas": { "admin": "off" } })).await;
+    patch(
+        &app,
+        &ada,
+        json!({ "areas": { "notes": "read_only" }, "areas_seen": { "notes": "on" } }),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("enabled", false)
+    .assert_json_path("areas.0.state", "read_only")
+    .assert_json_path("areas.1.state", "off");
+
+    // And MCP moves without the areas.
+    patch(&app, &ada, json!({ "enabled": true, "enabled_seen": false }))
+        .await
+        .assert_ok()
+        .assert_json_path("enabled", true)
+        .assert_json_path("areas.0.state", "read_only")
+        .assert_json_path("areas.1.state", "off");
+
+    Ok(())
+}
+
+#[laravel::test(app = stored_in_the_database)]
+async fn a_switch_sent_as_it_was_seen_stays_as_someone_else_left_it(app: Application) -> laravel::Result<()> {
+    let ada = admin().await?;
+    meanwhile(&app, &ada, json!({ "enabled": false, "areas": { "admin": "off" } })).await;
+
+    // A client that sends the whole form, of which only the notes were touched.
+    patch(
+        &app,
+        &ada,
+        json!({
+            "enabled": true,
+            "enabled_seen": true,
+            "areas": { "notes": "off", "admin": "on" },
+            "areas_seen": { "notes": "on", "admin": "on" },
+        }),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("enabled", false)
+    .assert_json_path("areas.0.state", "off")
+    .assert_json_path("areas.1.state", "off");
+
+    // Without the state seen, the state sent is the one meant.
+    patch(&app, &ada, json!({ "enabled": true, "areas": { "admin": "on" } }))
+        .await
+        .assert_ok()
+        .assert_json_path("enabled", true)
+        .assert_json_path("areas.0.state", "off")
+        .assert_json_path("areas.1.state", "on");
+
+    Ok(())
+}
+
+#[laravel::test(app = stored_in_the_database)]
+async fn an_area_someone_else_moved_meanwhile_is_not_overwritten(app: Application) -> laravel::Result<()> {
+    let ada = admin().await?;
+    meanwhile(&app, &ada, json!({ "areas": { "notes": "off" } })).await;
+
+    // Reading only was less than Ada saw, but is more than there is by now.
+    let limited = json!({
+        "enabled": false,
+        "areas": { "notes": "read_only" },
+        "areas_seen": { "notes": "on" },
+    });
+    patch(&app, &ada, limited)
+        .await
+        .assert_conflict()
+        .assert_json_path("message", SETTINGS_CHANGED);
+    app.get("/admin/mcp/settings")
+        .header("accept", "application/json")
+        .acting_as(&ada)
+        .await
+        .assert_json_path("enabled", true)
+        .assert_json_path("areas.0.state", "off");
+
+    // Someone else who did the same leaves nothing to refuse.
+    patch(
+        &app,
+        &ada,
+        json!({ "areas": { "notes": "off" }, "areas_seen": { "notes": "on" } }),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("areas.0.state", "off");
+
+    Ok(())
+}
+
+fn in_german() -> Application {
+    common::configure().with_envs([("APP_LOCALE", "de")]).create()
+}
+
+#[laravel::test(app = in_german)]
+async fn the_refusal_of_a_switch_moved_meanwhile_is_told_in_german(app: Application) -> laravel::Result<()> {
+    let ada = admin().await?;
+    meanwhile(&app, &ada, json!({ "areas": { "notes": "off" } })).await;
+
+    patch(
+        &app,
+        &ada,
+        json!({ "areas": { "notes": "read_only" }, "areas_seen": { "notes": "on" } }),
+    )
+    .await
+    .assert_conflict()
+    .assert_json_path(
+        "message",
+        "Jemand anderes hat diese Einstellung inzwischen geändert. Es wurde nichts gespeichert.",
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = stored_in_the_database)]
+async fn moving_switches_refuses_and_ignores_what_no_area_has(app: Application) -> laravel::Result<()> {
+    let ada = admin().await?;
+    McpSettings::current().await?.save().await?;
+    store_areas(r#"{"retired":"off"}"#).await?;
+
+    patch(&app, &ada, json!({ "enabled": null, "areas": { "notes": "half" } }))
+        .await
+        .assert_unprocessable();
+    patch(
+        &app,
+        &ada,
+        json!({ "areas": { "admin": "read_only", "retired": "on", "gone": "off" } }),
+    )
+    .await
+    .assert_ok();
+
+    let stored: serde_json::Value = serde_json::from_str(&stored_areas().await?.unwrap_or_default())?;
+    assert_eq!(stored, json!({ "admin": "read_only", "retired": "off" }));
+
+    Ok(())
+}
+
+#[laravel::test(app = stored_in_the_database)]
+async fn moving_one_switch_opens_no_area_whose_state_cant_be_read(app: Application) -> laravel::Result<()> {
+    let ada = admin().await?;
+    McpSettings::current().await?.save().await?;
+    // The switch for MCP alone leaves the areas as they are stored, a state this version doesn't know included.
+    store_areas(r#"{"notes":"aus"}"#).await?;
+    patch(&app, &ada, json!({ "enabled": false })).await.assert_ok();
+    assert_eq!(stored_areas().await?.as_deref(), Some(r#"{"notes":"aus"}"#));
+
+    store_areas("kaputt").await?;
+    patch(&app, &ada, json!({ "enabled": true }))
+        .await
+        .assert_ok()
+        .assert_json_path("areas.0.state", "off")
+        .assert_json_path("areas.1.state", "off");
+    patch(
+        &app,
+        &ada,
+        json!({ "areas": { "notes": "on" }, "areas_seen": { "notes": "off" } }),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("areas.0.state", "on")
+    .assert_json_path("areas.1.state", "off");
 
     Ok(())
 }

@@ -80,6 +80,42 @@ async fn switching_on_the_page_leads_back_to_it_with_a_toast(app: Application) -
 }
 
 #[laravel::test(app = common::create)]
+async fn a_switch_moved_on_the_page_leads_back_to_it_with_a_toast(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada { is_admin: true }).await?;
+    let click = async |state: &str| {
+        app.patch("/admin/mcp/settings")
+            .acting_as(&ada)
+            .json(json!({ "areas": { "admin": state }, "areas_seen": { "admin": "on" } }))
+            .header("accept", "text/html, application/xhtml+xml")
+            .follow_redirects()
+            .await
+    };
+
+    click("off")
+        .await
+        .assert_inertia()
+        .component("vendor/mcp-access/Settings")
+        .equals("areas.1.state", "off")
+        .flash(
+            "toast",
+            json!({ "type": "success", "message": "mcp-access.settings.saved" }),
+        );
+    // From a second page still open from before.
+    click("read_only")
+        .await
+        .assert_inertia()
+        .component("vendor/mcp-access/Settings")
+        .equals("areas.1.state", "off")
+        .flash(
+            "toast",
+            json!({ "type": "error", "message": "mcp-access.settings.changed_meanwhile" }),
+        );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn the_token_pages_render_in_the_browser(app: Application) -> laravel::Result<()> {
     let mut olga = User::named("Olga").await?;
     update!(olga { is_admin: true }).await?;

@@ -15,3 +15,5 @@ pub const WRITE_CLOSED: &str = "You may only give a token read access.";
 pub const ARGUMENTS_UNREADABLE: &str = "The value doesn't fit the tool's schema.";
 /// The error under a field of a tool's arguments that the tool doesn't know, as a misspelled or a made-up one.
 pub const ARGUMENT_UNKNOWN: &str = "The tool has no such field.";
+/// The refusal of a change to MCP's settings, when someone else moved the same switch since it was seen.
+pub const SETTINGS_CHANGED: &str = "Someone else changed this setting meanwhile. Nothing was saved.";

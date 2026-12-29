@@ -2,6 +2,8 @@
 // so an application loads these few texts with every page; the rest of the wording comes with the package's pages.
 const en = {
     'mcp-access.settings.saved': 'MCP settings saved.',
+    'mcp-access.settings.changed_meanwhile':
+        'Someone else changed this setting meanwhile. Nothing was saved. You now see how it stands.',
     'mcp-access.tokens.revoked': 'Token revoked.',
     'mcp-access.tokens.revoked_all': 'Tokens revoked: :count.',
 };
@@ -10,6 +12,8 @@ export type ToastKey = keyof typeof en;
 
 const de: Record<ToastKey, string> = {
     'mcp-access.settings.saved': 'MCP-Einstellungen gespeichert.',
+    'mcp-access.settings.changed_meanwhile':
+        'Jemand anderes hat diese Einstellung inzwischen geändert. Es wurde nichts gespeichert. Du siehst jetzt den aktuellen Stand.',
     'mcp-access.tokens.revoked': 'Token widerrufen.',
     'mcp-access.tokens.revoked_all': 'Tokens widerrufen: :count.',
 };

@@ -16,19 +16,23 @@ const STATE_NAMES: Record<McpAreaState, MessageKey> = {
     off: 'mcp-access.settings.states.off',
 };
 
-// Every switch saves at once, so there is no form to submit.
+// Every switch saves at once, so there is no form to submit. It sends only itself, with the state it showed: the page
+// may have been open for a while, and the others as it shows them could undo what someone else switched meanwhile.
 export default function Settings({ enabled, areas, states, action }: PageProps<'vendor/mcp-access/Settings'>) {
     const { t, label } = useTranslation();
     const { url } = usePage();
     const title = t('mcp-access.settings.title');
-    const switched = Object.fromEntries(areas.map(({ name, state }) => [name, state]));
 
     useEffect(() => {
         setLayoutProps({ breadcrumbs: [{ title, href: url }] });
     }, [title, url]);
 
-    function save(changes: { enabled?: boolean; areas?: Record<string, McpAreaState> }) {
-        router.put(action, { enabled, areas: switched, ...changes }, { preserveScroll: true });
+    function switchMcp(on: boolean) {
+        router.patch(action, { enabled: on, enabled_seen: enabled }, { preserveScroll: true });
+    }
+
+    function switchArea(name: string, seen: McpAreaState, state: McpAreaState) {
+        router.patch(action, { areas: { [name]: state }, areas_seen: { [name]: seen } }, { preserveScroll: true });
     }
 
     return (
@@ -37,7 +41,7 @@ export default function Settings({ enabled, areas, states, action }: PageProps<'
 
             <FormSection title={t('mcp-access.settings.section')} description={t('mcp-access.settings.section_hint')}>
                 <Field orientation="horizontal">
-                    <Switch id="mcp_enabled" checked={enabled} onCheckedChange={(on) => save({ enabled: on })} />
+                    <Switch id="mcp_enabled" checked={enabled} onCheckedChange={switchMcp} />
                     <FieldLabel htmlFor="mcp_enabled">{t('mcp-access.settings.enabled')}</FieldLabel>
                 </Field>
             </FormSection>
@@ -52,9 +56,7 @@ export default function Settings({ enabled, areas, states, action }: PageProps<'
                             <span className="font-medium">{label(area.label)}</span>
                             <RadioGroup
                                 value={area.state}
-                                onValueChange={(state) =>
-                                    save({ areas: { ...switched, [area.name]: state as McpAreaState } })
-                                }
+                                onValueChange={(state) => switchArea(area.name, area.state, state as McpAreaState)}
                                 aria-label={label(area.label)}
                                 className="flex flex-wrap gap-4"
                             >

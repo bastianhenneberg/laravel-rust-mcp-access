@@ -1,5 +1,6 @@
-//! The routes for whoever looks after MCP: `GET /mcp/settings` and `PUT /mcp/settings`, the switch for the whole
-//! installation and the state of each area.
+//! The routes for whoever looks after MCP: the switch for the whole installation and the state of each area.
+//!
+//! `GET /mcp/settings` shows them, `PATCH` moves the switches it names, as the page does, and `PUT` replaces them all.
 //!
 //! A client that asks for JSON gets JSON: the switches, and after a change the switches as stored. Without the `ui`
 //! feature every client gets JSON. With it, a browser gets the page, and after a change the page again with
@@ -12,13 +13,15 @@ use std::collections::BTreeMap;
 
 #[cfg(feature = "ui")]
 use laravel::inertia;
+use laravel::lang;
 use laravel::prelude::*;
-use laravel::validation::ValidRequest;
+use laravel::validation::{Sometimes, ValidRequest};
 use laravel_rust_api_tokens::Text;
 use serde::Serialize;
 
 use crate::area::Areas;
-use crate::{AreaState, McpSettings};
+use crate::settings::{Changes, Outcome, Switched};
+use crate::{AreaState, McpSettings, SETTINGS_CHANGED};
 
 /// The switches as a client reads them: whether MCP answers, and each area with its state, in the order the
 /// application declared them.
@@ -51,7 +54,7 @@ struct SettingsPage {
     areas: Vec<SwitchedArea>,
     /// The states an area may take, in the order the page offers them.
     states: &'static [AreaState],
-    /// Where `PUT` stores the switches.
+    /// Where `PATCH` stores the switches moved, and `PUT` all of them.
     action: String,
 }
 
@@ -84,6 +87,47 @@ pub struct SwitchedSettings {
     enabled: bool,
     #[serde(default)]
     areas: BTreeMap<String, AreaState>,
+}
+
+/// What the settings page, or a client, sends to move single switches; one left out stays as it is stored.
+///
+/// The `*_seen` fields are optional: the state the client showed before. With it, a switch sent as it was seen isn't
+/// moved, and one that someone else moved to another state meanwhile is refused instead of overwritten.
+#[laravel::input]
+#[derive(Debug)]
+#[validate(authenticated)]
+pub(crate) struct MovedSwitches {
+    enabled: Sometimes<bool>,
+    enabled_seen: Sometimes<bool>,
+    /// The areas by name; a name no area has is ignored.
+    areas: Sometimes<BTreeMap<String, AreaState>>,
+    areas_seen: Sometimes<BTreeMap<String, AreaState>>,
+}
+
+impl MovedSwitches {
+    /// The switches moved, of the areas `declared` names: any other area is another build's.
+    fn changes(&self, declared: &Areas) -> Changes {
+        let seen = self.areas_seen.present();
+        let areas = self
+            .areas
+            .present()
+            .into_iter()
+            .flatten()
+            .filter(|(name, _)| declared.find(name).is_some())
+            .map(|(name, &to)| {
+                let seen = seen.and_then(|seen| seen.get(name)).copied();
+                (name.clone(), Switched { to, seen })
+            })
+            .collect();
+
+        Changes {
+            enabled: self.enabled.present().map(|&to| Switched {
+                to,
+                seen: self.enabled_seen.present().copied(),
+            }),
+            areas,
+        }
+    }
 }
 
 /// `GET /mcp/settings`: the switches, as the page or as JSON.
@@ -132,20 +176,52 @@ pub async fn update(input: ValidRequest<SwitchedSettings>) -> laravel::Result<Re
         .save_declared(&declared)
         .await?;
 
+    answer(&request, Outcome::Stored).await
+}
+
+/// `PATCH /mcp/settings`: move the switches the request names, for every later request, and leave the others as they
+/// are stored, also when someone else moved them since the page was opened.
+///
+/// # Errors
+///
+/// `422` for a state no area takes; `409` with [`SETTINGS_CHANGED`], as JSON, when someone else moved one of these
+/// switches since it was seen, where the page shows a toast instead; or when the switches can't be stored.
+pub(crate) async fn change(input: ValidRequest<MovedSwitches>) -> laravel::Result<Response> {
+    let (moved, request) = input.into_parts();
+    let declared = laravel::resolve::<Areas>().await?;
+    let outcome = moved.changes(&declared).store().await?;
+
+    answer(&request, outcome).await
+}
+
+/// The page again with a toast, or for a client that reads JSON the switches as stored.
+async fn answer(
+    #[cfg_attr(
+        not(feature = "ui"),
+        expect(unused_variables, reason = "only the page asks what the client wants")
+    )]
+    request: &Request,
+    outcome: Outcome,
+) -> laravel::Result<Response> {
     #[cfg(feature = "ui")]
     if !request.wants_json() {
+        let (r#type, message) = match outcome {
+            Outcome::Stored => ("success", "mcp-access.settings.saved"),
+            Outcome::MovedMeanwhile => ("error", "mcp-access.settings.changed_meanwhile"),
+        };
         inertia::flash(
             "toast",
             crate::ui::Toast {
-                r#type: "success",
-                message: "mcp-access.settings.saved",
+                r#type,
+                message,
                 replace: None,
             },
         )?;
         return Ok(redirect!(show).into_response());
     }
-    #[cfg(not(feature = "ui"))]
-    let _ = request;
 
-    Ok(Json(Switches::current().await?).into_response())
+    match outcome {
+        Outcome::Stored => Ok(Json(Switches::current().await?).into_response()),
+        Outcome::MovedMeanwhile => Err(laravel::abort_with(409, lang::get!(SETTINGS_CHANGED))),
+    }
 }

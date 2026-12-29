@@ -204,7 +204,7 @@ export type VendorMcpAccessSettings = {
     areas: Array<McpSwitchedArea>;
     /** The states an area may take, in the order the page offers them. */
     states: Array<McpAreaState>;
-    /** Where `PUT` stores the switches. */
+    /** Where `PATCH` stores the switches moved, and `PUT` all of them. */
     action: string;
 };
 

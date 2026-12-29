@@ -1,6 +1,7 @@
 {
     "Change things through MCP": "Über MCP ändern",
     "Choose at least one area.": "Wähle mindestens einen Bereich.",
+    "Someone else changed this setting meanwhile. Nothing was saved.": "Jemand anderes hat diese Einstellung inzwischen geändert. Es wurde nichts gespeichert.",
     "The tool has no such field.": "Dieses Feld kennt das Werkzeug nicht.",
     "The value doesn't fit the tool's schema.": "Der Wert passt nicht zum Schema des Werkzeugs.",
     "You have no access to this area.": "Du hast keinen Zugang zu diesem Bereich.",
