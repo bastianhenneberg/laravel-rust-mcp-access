@@ -283,19 +283,18 @@ const LONGEST_TEXT: usize = 200;
 /// The most an entry keeps of the arguments, in bytes.
 const LARGEST_ENTRY: usize = 4 * 1024;
 
-/// The arguments as the log keeps them. Only the fields the tool's schema declares: a field the tool ignores would
-/// read as if it had been used, such as an email address a tool never changes. Secrets are removed, also a field
-/// the schema marks `writeOnly`, long texts shortened, and anything still larger than [`LARGEST_ENTRY`] is replaced by
-/// a note of its size, so a client can't fill the log.
+/// The arguments as the log keeps them. Only the fields the tool's schema declares, those of an enum's variants
+/// included: a field the tool ignores would read as if it had been used, such as an email address a tool never changes.
+/// Secrets are removed, also a field the schema marks `writeOnly`, long texts shortened, and anything still larger than
+/// [`LARGEST_ENTRY`] is replaced by a note of its size, so a client can't fill the log.
 pub(crate) fn loggable(schema: &serde_json::Map<String, Value>, arguments: &Value, secrets: &SecretFields) -> Value {
     let root = Value::Object(schema.clone());
     let schema = Schema { root: &root };
-    let declared = root.get("properties").and_then(Value::as_object);
     let kept: serde_json::Map<String, Value> = arguments
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(name, _)| declared.is_some_and(|declared| declared.contains_key(*name)))
+        .filter(|(name, _)| schema.names(&[&root], name))
         .map(|(name, value)| {
             let field = schema.property(&[&root], name);
             let secret = secrets.hide(name) || schema.is_write_only(&field);
@@ -513,6 +512,37 @@ mod tests {
         assert_eq!(
             logged.as_object().map(|entry| entry.contains_key("[too large]")),
             Some(true)
+        );
+    }
+
+    #[test]
+    fn the_fields_of_an_enums_variants_are_kept_and_their_secrets_removed() {
+        // As `schema::<T>()` writes a tagged enum, one variant of its own and one by reference.
+        let schema = json!({
+            "type": "object",
+            "properties": { "note": { "type": "integer" } },
+            "oneOf": [
+                { "properties": { "kind": { "const": "text" }, "body": { "type": "string" } } },
+                { "$ref": "#/$defs/Locked" },
+            ],
+            "$defs": { "Locked": { "properties": {
+                "kind": { "const": "locked" },
+                "phrase": { "type": "string", "writeOnly": true },
+                "pin": { "type": "string" },
+            } } },
+        })
+        .as_object()
+        .cloned()
+        .unwrap();
+        let logged = |arguments| loggable(&schema, &arguments, &SecretFields::default());
+
+        assert_eq!(
+            logged(json!({ "note": 5, "kind": "text", "body": "Milk", "color": "red" })),
+            json!({ "note": 5, "kind": "text", "body": "Milk" })
+        );
+        assert_eq!(
+            logged(json!({ "note": 5, "kind": "locked", "phrase": "open sesame", "pin": "1234" })),
+            json!({ "note": 5, "kind": "locked", "phrase": "[removed]", "pin": "[removed]" })
         );
     }
 
