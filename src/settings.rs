@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
-use laravel::db;
-use laravel::feature::{self, flag};
+use laravel::config::features::Store;
+use laravel::db::{self, col};
+use laravel::feature::{self, Feature, flag};
 use laravel::prelude::Enum;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -123,9 +125,9 @@ impl McpSettings {
     /// [`McpSettingsChanged`](crate::events::McpSettingsChanged) when they differ from what was stored.
     ///
     /// Two changes at the same moment run one after the other where the feature store is the application's database,
-    /// and the second is compared with what the first stored. A request or command that read the switches before it
-    /// saves them, as with [`current`](Self::current), compares with what it read: the feature store reads a flag once
-    /// per request.
+    /// and the second is compared with what the first stored. With another feature store, a request or command that
+    /// read the switches before it saves them, as with [`current`](Self::current), compares with what it read: the
+    /// feature store reads a flag once per request.
     ///
     /// # Errors
     ///
@@ -142,8 +144,9 @@ impl McpSettings {
     }
 
     async fn store(self, declared: Option<&Areas>) -> laravel::Result<()> {
+        let first_read = OnceLock::new();
         Box::pin(db::transaction_with_attempts(CONFLICT_ATTEMPTS, async |_| {
-            let before = Self::held().await?;
+            let before = Self::held(&first_read).await?;
             let mut after = self.clone();
             if let Some(declared) = declared {
                 after.areas.retain(|name, _| declared.find(name).is_some());
@@ -163,8 +166,9 @@ impl McpSettings {
     /// Switches MCP as a whole on or off for every later request, as the console does, and leaves the areas' states as
     /// they are stored. Dispatches [`McpSettingsChanged`](crate::events::McpSettingsChanged) when that changes it.
     pub(crate) async fn switch(enabled: bool) -> laravel::Result<()> {
+        let first_read = OnceLock::new();
         Box::pin(db::transaction_with_attempts(CONFLICT_ATTEMPTS, async |_| {
-            let before = Self::held().await?;
+            let before = Self::held(&first_read).await?;
             let after = before.clone().with_enabled(enabled);
             after.switch_endpoint().await?;
 
@@ -175,10 +179,48 @@ impl McpSettings {
 
     /// The switches as the last change left them, once no other change is under way: the next one waits until this
     /// transaction ends. Read before that, `before` in the event could be what another change had already replaced.
-    async fn held() -> laravel::Result<Self> {
+    ///
+    /// An attempt the database ended leaves its own writes behind where no rollback reaches: in what the framework
+    /// remembers of each flag for the request, and in a store outside the database. Taken for the switches of before,
+    /// they would hide the change from its event. So the next attempt reads the rows themselves or, outside the
+    /// database, keeps to the `first_read`.
+    async fn held(first_read: &OnceLock<Self>) -> laravel::Result<Self> {
         feature::activate(changing).await?;
+        let read = Self::current().await?;
 
-        Self::current().await
+        if are_stored_in_this_transaction()? {
+            Self::locked().await
+        } else {
+            Ok(first_read.get_or_init(|| read).clone())
+        }
+    }
+
+    /// The switches in the feature store's table, their rows locked until the transaction ends. Read as
+    /// [`current`](Self::current) reads them, which has stored each that was missing.
+    async fn locked() -> laravel::Result<Self> {
+        let rows: BTreeMap<String, String> = db::table(laravel::config().features.table.as_str())
+            .filter(col("name").is_in([name_of(endpoint), name_of(area_states), name_of(areas_stored)]))
+            .order_by(col("name").asc())
+            .select(["name", "value"])
+            .lock_for_update()
+            .get::<(String, String)>()
+            .await?
+            .into_iter()
+            .collect();
+        let declared = laravel::resolve::<Areas>().await?;
+        let states = rows
+            .get(name_of(area_states))
+            .and_then(|states| serde_json::from_str(states).ok());
+        let were_stored = rows.get(name_of(areas_stored)).is_some_and(|stored| stored == "true");
+
+        Ok(Self {
+            enabled: rows.get(name_of(endpoint)).is_none_or(|enabled| enabled != "false"),
+            areas: match states {
+                Some(states) => readable(states, &declared),
+                None if were_stored => all_off(&declared),
+                None => BTreeMap::new(),
+            },
+        })
     }
 
     async fn switch_endpoint(&self) -> laravel::Result<()> {
@@ -209,6 +251,22 @@ impl McpSettings {
     pub(crate) fn closes(&self, name: &str) -> bool {
         !self.enabled || self.state_of(name) == AreaState::Off
     }
+}
+
+/// The name the feature store has a flag under.
+fn name_of<F: Feature>(_: F) -> &'static str {
+    F::NAME
+}
+
+/// Whether the feature store keeps the switches where a transaction of the application's database covers them.
+fn are_stored_in_this_transaction() -> laravel::Result<bool> {
+    let features = &laravel::config().features;
+    let is_the_default = match &features.connection {
+        Some(connection) => connection == db::default_connection()?.name(),
+        None => true,
+    };
+
+    Ok(features.store == Store::Database && is_the_default)
 }
 
 /// The states in `stored`, those that can't be read switched off.
