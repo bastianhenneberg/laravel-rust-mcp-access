@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.16.1 – 2026-12-29
 
 A settings page left open no longer switches MCP back on that someone else switched off meanwhile.
 
@@ -36,6 +36,11 @@ An application that lists the wording of the package's toasts itself gets one mo
   variants' fields.
 - UPGRADING.md has the steps to 0.15 and 0.16, and the guide says that `laravel feature:purge` without names switches
   MCP and every area on again.
+
+### Changed
+
+- Whether an error is a conflict between transactions is told by `is_transaction_conflict` of `laravel-rust-support`
+  0.3.1. The same errors count as before.
 
 ## 0.16.0 – 2026-12-27
 
