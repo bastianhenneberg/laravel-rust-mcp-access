@@ -1081,6 +1081,10 @@ impl McpAdministration for Administration {
   for it by id, answers `404`; one it describes with `may_revoke: false` shows without the button, and revoking answers
   `403`. Whether they may revoke is only asked with `Asking::Revoking`: the log asks `Asking::Names` and needn't pay for
   it.
+- `holder_kinds` has a default, too: tokens of every kind of holder count. Where your application issues API tokens to
+  others than those `describe` knows, such as its devices, name the kinds it does know, such as
+  `Some(vec![USER, "service_account"])`. Otherwise the list counts and pages the others' tokens with the rest and leaves
+  them out only then: its total is too high, and a page may be empty.
 - `may_name_without_tokens`, `kind_label`, `made_by` and `revoked` have defaults: a filter keeps a holder's name only
   while it holds a token, a holder has no kind next to its name, the log shows who changed something in the browser by
   their name (`made_by` is asked once for every such person on a page), and nothing else happens on revoking.

@@ -765,7 +765,11 @@ pub const CONFIRM_FIRST: &str = "Confirm your password first.";
 /// everyone but another administrator; anyone else active sees and revokes only their own. Only an administrator
 /// switches MCP, and the one called Cautious opens something only with the header `X-Confirmed`, as another session's
 /// password confirmed a moment ago.
-pub struct Overseers;
+#[derive(Default)]
+pub struct Overseers {
+    /// The kinds of holders they say they know, `None` unless a test names some. They only ever describe users.
+    pub kinds: Option<&'static [&'static str]>,
+}
 
 impl McpAdministration for Overseers {
     type Admin = User;
@@ -835,6 +839,10 @@ impl McpAdministration for Overseers {
             .collect())
     }
 
+    fn holder_kinds(&self) -> Option<Vec<&'static str>> {
+        self.kinds.map(<[_]>::to_vec)
+    }
+
     fn may_name_without_tokens(&self, admin: &User, _: &Holder) -> impl Future<Output = laravel::Result<bool>> + Send {
         std::future::ready(Ok(admin.is_admin))
     }
@@ -857,7 +865,7 @@ impl McpAdministration for Overseers {
 }
 
 pub fn configure() -> ApplicationBuilder {
-    configure_with(|provider| provider.administered_by(Overseers))
+    configure_with(|provider| provider.administered_by(Overseers::default()))
 }
 
 /// The API tokens as the tests' application has them: the areas and writing as abilities, and a small limit, so that a

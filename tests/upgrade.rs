@@ -41,7 +41,7 @@ use warnings::Warnings;
 /// [`migrated`] builds.
 fn upgraded() -> Application {
     let application = common::configure_without_database(
-        |provider| provider.administered_by(Overseers),
+        |provider| provider.administered_by(Overseers::default()),
         common::api_tokens().accept_tokens_without_checksum(),
     );
     match own_database() {

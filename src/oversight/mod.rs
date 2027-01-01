@@ -203,6 +203,14 @@ pub trait McpAdministration: Send + Sync + 'static {
         std::future::ready(Ok(false))
     }
 
+    /// The kinds of holders [`describe`](Self::describe) knows, such as [`USER`](laravel_rust_api_tokens::USER) alone,
+    /// where the application's API tokens are also held by others, such as its devices. The list of tokens then counts,
+    /// pages and offers only these kinds. By default `None`: tokens of every kind count, and one whose holder
+    /// `describe` leaves out is missing from its page, which may then be short or empty.
+    fn holder_kinds(&self) -> Option<Vec<&'static str>> {
+        None
+    }
+
     /// What a holder of `kind` is called next to its name, such as "service account"; nothing for the application's
     /// users.
     fn kind_label(&self, kind: &str) -> Option<String> {
@@ -319,6 +327,7 @@ pub(crate) trait Administer: Send + Sync {
         asking: Asking,
     ) -> Boxed<'a, HashMap<Holder, Described>>;
     fn may_name_without_tokens<'a>(&'a self, request: &'a Request, holder: &'a Holder) -> Boxed<'a, bool>;
+    fn holder_kinds(&self) -> Option<Vec<&'static str>>;
     fn kind_label(&self, kind: &str) -> Option<String>;
     fn made_by<'a>(&'a self, request: &'a Request, holders: Vec<Holder>) -> Boxed<'a, HashMap<Holder, String>>;
     fn revoked<'a>(&'a self, request: &'a Request, holder: &'a Holder, revoked: Revoked) -> Boxed<'a, ()>;
@@ -376,6 +385,10 @@ impl<A: McpAdministration> Administer for Erased<A> {
         })
     }
 
+    fn holder_kinds(&self) -> Option<Vec<&'static str>> {
+        self.0.holder_kinds()
+    }
+
     fn kind_label(&self, kind: &str) -> Option<String> {
         self.0.kind_label(kind)
     }
@@ -418,6 +431,10 @@ impl Administer for Nobody {
         Box::pin(std::future::ready(Ok(false)))
     }
 
+    fn holder_kinds(&self) -> Option<Vec<&'static str>> {
+        None
+    }
+
     fn kind_label(&self, _: &str) -> Option<String> {
         None
     }
@@ -442,6 +459,15 @@ impl Administration {
 
     pub(crate) fn nobody() -> Self {
         Self(Arc::new(Nobody))
+    }
+
+    /// The tokens the list shows of those `visible` keeps: all, or those of the kinds of holders the application knows.
+    fn tokens_shown(&self, visible: Visible) -> Condition {
+        let visible = visible.condition();
+        match self.0.holder_kinds() {
+            Some(kinds) => visible & col("holder_type").is_in(kinds),
+            None => visible,
+        }
     }
 }
 

@@ -66,7 +66,7 @@ const TOKENS_AT_ONCE: u32 = 10;
 /// and on a machine under heavy load that took longer than the framework's 30 seconds.
 fn unhurried(tokens: ApiTokensServiceProvider) -> Application {
     common::configure_within(
-        |provider| provider.administered_by(Overseers),
+        |provider| provider.administered_by(Overseers::default()),
         tokens,
         common::usual_tools,
         Some(Timeout::after(2.minutes())),
@@ -130,7 +130,7 @@ async fn guesses_sent_at_once_are_looked_up_only_as_many_at_once_as_allowed(app:
 
 fn without_checksums() -> Application {
     common::configure_tokens(
-        |provider| provider.administered_by(Overseers),
+        |provider| provider.administered_by(Overseers::default()),
         common::api_tokens().accept_tokens_without_checksum(),
     )
     .create()
@@ -204,7 +204,7 @@ async fn more_working_tokens_at_once_than_allowed_wait_rather_than_fail(app: App
 
 fn one_lookup_at_once() -> Application {
     common::configure_tokens(
-        |provider| provider.administered_by(Overseers),
+        |provider| provider.administered_by(Overseers::default()),
         common::api_tokens().max_lookups_at_once(1),
     )
     .create()

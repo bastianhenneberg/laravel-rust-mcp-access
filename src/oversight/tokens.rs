@@ -98,13 +98,16 @@ impl TokenFilter {
 /// the application's own uses such as an MCP tool.
 ///
 /// These are all the application's API tokens, not only those issued for MCP: laravel-rust-api-tokens stores them
-/// alike.
+/// alike. Where the application names the
+/// [kinds of holders](super::McpAdministration::holder_kinds) it knows, only theirs are listed and counted.
 ///
 /// # Errors
 ///
 /// When the database fails.
 pub async fn list(visible: Visible, filter: &TokenFilter) -> laravel::Result<Paginator<ApiToken>> {
-    within(visible.condition(), filter).await
+    let administration = laravel::resolve::<Administration>().await?;
+
+    within(administration.tokens_shown(visible), filter).await
 }
 
 /// The tokens `visible` keeps, filtered and sorted as asked; never used ones stay at the end when sorted by use.
@@ -214,7 +217,7 @@ struct Listed {
 /// `404` for a page beyond the last.
 pub async fn index(Query(filter): Query<TokenFilter>, request: Request) -> laravel::Result<Response> {
     let administration = laravel::resolve::<Administration>().await?;
-    let visible = administration.0.visible(&request).await?.condition();
+    let visible = administration.tokens_shown(administration.0.visible(&request).await?);
     let (pages, found) = PageLinks::of(within(visible.clone(), &filter).await?)?;
     let with_tokens = holders_with_tokens(visible).await?;
     let chosen = filter.holder();

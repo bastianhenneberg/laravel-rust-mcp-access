@@ -9,6 +9,7 @@ use laravel::testing::prelude::*;
 use laravel::time::civil::Date;
 use laravel_rust_api_tokens::{ApiToken, USER};
 use laravel_rust_mcp_access::oversight::actions::{self, ActionFilter};
+use laravel_rust_mcp_access::oversight::tokens::{self, TokenFilter};
 use laravel_rust_mcp_access::{Access, ListedAction, McpAction, Outcome, OwnTokens, Visible, record_from_browser};
 use serde_json::Value;
 
@@ -106,6 +107,70 @@ async fn whoever_looks_after_mcp_sees_everyone_the_application_lets_them(app: Ap
             "revoke_all",
             json!(format!("http://localhost/oversight/mcp/holders/user/{}/tokens", ada.id)),
         );
+
+    Ok(())
+}
+
+/// A token of a device, a kind of holder the application's answers don't describe, used just now as no user's is.
+async fn token_of_a_device(number: i64) -> laravel::Result<()> {
+    let issued_to = User::named(&format!("Device {number}")).await?;
+    let mut token = ApiToken::query().find_or_fail(token_of(&issued_to).await?).await?;
+    update!(token {
+        holder_type: "device".to_owned(),
+        last_used_at: Some(laravel::now().timestamp())
+    })
+    .await
+}
+
+fn of_users_alone() -> Application {
+    common::configure_with(|provider| provider.administered_by(common::Overseers { kinds: Some(&[USER]) })).create()
+}
+
+// 26 devices fill the first page and more, and the one token of a user comes after all of them.
+#[laravel::test(app = of_users_alone)]
+async fn holders_of_a_kind_the_application_does_not_know_neither_count_nor_fill_a_page(
+    app: Application,
+) -> laravel::Result<()> {
+    let olga = admin("Olga").await?;
+    let ada = User::named("Ada").await?;
+    token_of(&ada).await?;
+    for id in 1..=26 {
+        token_of_a_device(id).await?;
+    }
+
+    app.get("/oversight/mcp/tokens")
+        .header("accept", "application/json")
+        .acting_as(&olga)
+        .await
+        .assert_ok()
+        .assert_json_count_at("tokens", 1)
+        .assert_json_path("tokens.0.holder.name", "Ada")
+        .assert_json_path("pages.total", 1)
+        .assert_json_path("pages.last", 1)
+        .assert_json_path("holders", json!([{ "id": format!("user:{}", ada.id), "name": "Ada" }]));
+    app.get("/oversight/mcp/tokens?holder=device:1")
+        .header("accept", "application/json")
+        .acting_as(&olga)
+        .await
+        .assert_ok()
+        .assert_json_path("pages.total", 0);
+
+    // The application's own uses, such as an MCP tool, count the same.
+    let listed = tokens::list(Visible::Everyone, &TokenFilter::default()).await?;
+    assert_eq!(listed.total(), 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn tokens_of_every_kind_count_unless_the_application_names_those_it_knows(
+    _app: Application,
+) -> laravel::Result<()> {
+    token_of(&User::named("Ada").await?).await?;
+    token_of_a_device(1).await?;
+
+    let listed = tokens::list(Visible::Everyone, &TokenFilter::default()).await?;
+    assert_eq!(listed.total(), 2);
 
     Ok(())
 }

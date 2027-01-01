@@ -55,7 +55,7 @@ async fn configured_on_own_database(
 
     let app = configure(
         common::configure_without_database(
-            |provider| provider.administered_by(common::Overseers),
+            |provider| provider.administered_by(common::Overseers::default()),
             common::api_tokens(),
         )
         .with_env("DATABASE_URL", own_database::url(prefix))
