@@ -59,7 +59,7 @@ use laravel_rust_support::TrustedHosts;
 
 use crate::audit::SecretFields;
 
-pub use administration::SwitchedSettings;
+pub use administration::{MovedSwitches, SwitchedSettings};
 pub use area::{Access, McpArea, McpHolder, OfferedArea, Reach, WRITE, abilities, may_grant, offered_to};
 pub use audit::{McpAction, Origin, Outcome, prune, record_from_browser};
 pub use entrance::{Agent, Caller, McpEntrance};

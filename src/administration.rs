@@ -100,7 +100,7 @@ pub struct SwitchedSettings {
 #[laravel::input]
 #[derive(Debug)]
 #[validate(authenticated)]
-pub(crate) struct MovedSwitches {
+pub struct MovedSwitches {
     enabled: Sometimes<bool>,
     enabled_seen: Sometimes<bool>,
     /// The areas by name; a name no area has is ignored.
@@ -199,7 +199,7 @@ pub async fn update(input: ValidRequest<SwitchedSettings>) -> laravel::Result<Re
 /// switches since it was seen, where the page shows a toast instead; what
 /// [`McpAdministration::confirm_opening`](crate::McpAdministration::confirm_opening) answers to a change that opens
 /// something; or when the switches can't be stored.
-pub(crate) async fn change(input: ValidRequest<MovedSwitches>) -> laravel::Result<Response> {
+pub async fn change(input: ValidRequest<MovedSwitches>) -> laravel::Result<Response> {
     let (moved, request) = input.into_parts();
     let declared = laravel::resolve::<Areas>().await?;
     let administration = laravel::resolve::<Administration>().await?;
