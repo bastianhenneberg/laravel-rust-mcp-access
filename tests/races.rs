@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use common::{Area, User};
+use laravel::axum::http::Method;
 use laravel::db::{self, Driver};
 use laravel::event::{self, Event};
 use laravel::foundation::ApplicationBuilder;
@@ -311,6 +312,36 @@ async fn a_switch_is_compared_with_what_another_change_leaves(_app: Application)
             .acting_as(&olga)
             .await
             .assert_json_path("areas.0.state", "off");
+
+        Ok(())
+    })
+    .await
+}
+
+/// One administrator switches MCP off, and before that is committed another one saves their page, which still shows it
+/// on: nothing to confirm by what they saw, but it would switch MCP on again.
+#[laravel::test(app = beside_the_test_database)]
+async fn whether_a_change_opens_something_is_asked_once_the_other_change_is_stored(
+    _app: Application,
+) -> laravel::Result<()> {
+    on_own_database("mcp_access_confirm_", async |app| {
+        let mut cautious = User::named("Cautious").await?;
+        update!(cautious { is_admin: true }).await?;
+
+        for method in [Method::PUT, Method::PATCH] {
+            let told = switched_off_and_on_at_once(async {
+                app.request(method, "/admin/mcp/settings")
+                    .header("accept", "application/json")
+                    .acting_as(&cautious)
+                    .json(json!({ "enabled": true }))
+                    .await
+                    .assert_status(423);
+            })
+            .await?;
+
+            assert_eq!(told, [(true, false)]);
+            assert!(!app.scope(async || McpSettings::current().await).await?.is_enabled());
+        }
 
         Ok(())
     })

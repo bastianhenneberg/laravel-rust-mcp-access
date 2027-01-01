@@ -3,9 +3,11 @@
 mod common;
 
 use common::{Area, User};
+use laravel::axum::http::Method;
 use laravel::db::Driver;
 use laravel::model::update;
 use laravel::testing::prelude::*;
+use laravel_rust_mcp_access::events::McpSettingsChanged;
 use laravel_rust_mcp_access::{Access, AreaState, McpSettings, SETTINGS_CHANGED, menu};
 
 async fn admin() -> laravel::Result<User> {
@@ -202,6 +204,135 @@ async fn an_area_someone_else_moved_meanwhile_is_not_overwritten(app: Applicatio
     .await
     .assert_ok()
     .assert_json_path("areas.0.state", "off");
+
+    Ok(())
+}
+
+/// The administrator whom the application asks to confirm before they open anything.
+async fn cautious() -> laravel::Result<User> {
+    let mut cautious = User::named("Cautious").await?;
+    update!(cautious { is_admin: true }).await?;
+
+    Ok(cautious)
+}
+
+/// Sends `body` with `method`, as the cautious administrator after they confirmed.
+async fn confirmed(app: &Application, admin: &User, method: Method, body: serde_json::Value) {
+    app.request(method, "/admin/mcp/settings")
+        .header("accept", "application/json")
+        .header("x-confirmed", "yes")
+        .acting_as(admin)
+        .json(body)
+        .await
+        .assert_ok();
+}
+
+// Each change starts from the switches in the first column, and opens something or doesn't. With `PUT`, an area the
+// request leaves out is on.
+#[laravel::test(app = stored_in_the_database)]
+async fn opening_asks_to_confirm_first_and_closing_never_does(app: Application) -> laravel::Result<()> {
+    let cautious = cautious().await?;
+    let open = json!({ "enabled": true, "areas": {} });
+    let limited = json!({ "enabled": true, "areas": { "notes": "read_only", "admin": "off" } });
+    let off = json!({ "enabled": false, "areas": { "notes": "off" } });
+    let put = Method::PUT;
+    let patch = Method::PATCH;
+
+    for (before, method, change, opens) in [
+        (&open, &patch, json!({ "enabled": false }), false),
+        (
+            &open,
+            &patch,
+            json!({ "areas": { "notes": "read_only", "admin": "off" } }),
+            false,
+        ),
+        (&open, &put, limited.clone(), false),
+        (&open, &put, off.clone(), false),
+        (&open, &put, open.clone(), false),
+        (&limited, &patch, json!({ "areas": { "notes": "off" } }), false),
+        (&limited, &patch, json!({ "areas": { "notes": "on" } }), true),
+        (&limited, &patch, json!({ "areas": { "admin": "read_only" } }), true),
+        (&limited, &patch, json!({ "areas": { "admin": "on" } }), true),
+        // Closing something else with it is no reason to open without asking.
+        (
+            &limited,
+            &patch,
+            json!({ "enabled": false, "areas": { "admin": "read_only" } }),
+            true,
+        ),
+        (&limited, &put, limited.clone(), false),
+        (
+            &limited,
+            &put,
+            json!({ "enabled": true, "areas": { "admin": "off" } }),
+            true,
+        ),
+        (&limited, &put, open.clone(), true),
+        (&off, &patch, json!({ "enabled": true }), true),
+        // Sent as it was seen, it isn't moved.
+        (&off, &patch, json!({ "enabled": true, "enabled_seen": true }), false),
+        // An area counts while MCP is off, too: whoever switches MCP back on may not look.
+        (&off, &patch, json!({ "areas": { "notes": "on" } }), true),
+        (&off, &put, json!({ "enabled": false }), true),
+        (
+            &off,
+            &put,
+            json!({ "enabled": true, "areas": { "notes": "off" } }),
+            true,
+        ),
+    ] {
+        confirmed(&app, &cautious, Method::PUT, before.clone()).await;
+        let stored = McpSettings::current().await?;
+        let events = laravel::event::fake();
+
+        let answer = app
+            .request(method.clone(), "/admin/mcp/settings")
+            .header("accept", "application/json")
+            .acting_as(&cautious)
+            .json(change.clone())
+            .await;
+
+        let case = format!("{method} {change} on {before}");
+        if opens {
+            assert_eq!(answer.status(), 423, "{case}");
+            answer.assert_json_path("message", common::CONFIRM_FIRST);
+            assert_eq!(McpSettings::current().await?, stored, "{case}");
+            assert!(events.dispatched::<McpSettingsChanged>().is_empty(), "{case}");
+            drop(events);
+            confirmed(&app, &cautious, method.clone(), change).await;
+        } else {
+            assert_eq!(answer.status(), 200, "{case}");
+        }
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = stored_in_the_database)]
+async fn opening_an_area_whose_state_cant_be_read_asks_to_confirm_first(app: Application) -> laravel::Result<()> {
+    let cautious = cautious().await?;
+    McpSettings::current().await?.save().await?;
+    store_areas("kaputt").await?;
+
+    patch(&app, &cautious, json!({ "areas": { "notes": "on" } }))
+        .await
+        .assert_status(423);
+    app.put("/admin/mcp/settings")
+        .header("accept", "application/json")
+        .acting_as(&cautious)
+        .json(json!({ "enabled": true }))
+        .await
+        .assert_status(423);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_console_opens_mcp_without_asking_anyone(app: Application) -> laravel::Result<()> {
+    app.command("mcp-access:disable").await.assert_successful();
+    app.command("mcp-access:enable").await.assert_successful();
+
+    assert!(McpSettings::current().await?.is_enabled());
 
     Ok(())
 }

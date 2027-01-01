@@ -7,6 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use common::{Area, User};
+use laravel::axum::http::Method;
 use laravel::model::update;
 use laravel::testing::prelude::*;
 use laravel_rust_api_tokens::ApiToken;
@@ -111,6 +112,32 @@ async fn a_switch_moved_on_the_page_leads_back_to_it_with_a_toast(app: Applicati
             "toast",
             json!({ "type": "error", "message": "mcp-access.settings.changed_meanwhile" }),
         );
+
+    Ok(())
+}
+
+// As Inertia's router sends it: the page comes back with the reason, which it shows at the switch.
+#[laravel::test(app = common::create)]
+async fn opening_on_the_page_leads_back_to_it_with_what_the_application_asks_for(
+    app: Application,
+) -> laravel::Result<()> {
+    let mut cautious = User::named("Cautious").await?;
+    update!(cautious { is_admin: true }).await?;
+    McpSettings::current().await?.with_enabled(false).save().await?;
+
+    for method in [Method::PATCH, Method::PUT] {
+        app.request(method, "/admin/mcp/settings")
+            .acting_as(&cautious)
+            .json(json!({ "enabled": true }))
+            .header("accept", "text/html, application/xhtml+xml")
+            .header("referer", "http://localhost/admin/mcp/settings")
+            .follow_redirects()
+            .await
+            .assert_inertia()
+            .component("vendor/mcp-access/Settings")
+            .equals("enabled", false)
+            .equals("errors.password", common::CONFIRM_FIRST);
+    }
 
     Ok(())
 }

@@ -11,6 +11,7 @@ use laravel::inertia;
 use laravel::model::{self, create, model};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+use laravel::validation::invalid;
 #[cfg(feature = "ui")]
 use laravel::view::Html;
 use std::collections::HashMap;
@@ -757,9 +758,13 @@ impl inertia::Middleware for Pages {
     }
 }
 
+/// What [`Overseers`] answer to a change that opens something without the confirmation.
+pub const CONFIRM_FIRST: &str = "Confirm your password first.";
+
 /// Who looks after MCP in the tests: an administrator sees everyone but the user called Root, and revokes the tokens of
 /// everyone but another administrator; anyone else active sees and revokes only their own. Only an administrator
-/// switches MCP.
+/// switches MCP, and the one called Cautious opens something only with the header `X-Confirmed`, as another session's
+/// password confirmed a moment ago.
 pub struct Overseers;
 
 impl McpAdministration for Overseers {
@@ -771,6 +776,25 @@ impl McpAdministration for Overseers {
 
     fn may_switch(&self, admin: &User) -> impl Future<Output = laravel::Result<bool>> + Send {
         std::future::ready(Ok(admin.is_admin))
+    }
+
+    fn confirm_opening(
+        &self,
+        admin: &User,
+        request: &Request,
+    ) -> impl Future<Output = laravel::Result<Option<Response>>> + Send {
+        let answer = || -> laravel::Result<Option<Response>> {
+            if admin.name != "Cautious" || request.header("x-confirmed").is_some() {
+                return Ok(None);
+            }
+            if request.wants_json() {
+                let message = Json(json!({ "message": CONFIRM_FIRST }));
+                return Ok(Some((StatusCode::LOCKED, message).into_response()));
+            }
+            invalid!(password => CONFIRM_FIRST)
+        };
+
+        std::future::ready(answer())
     }
 
     fn visible(&self, admin: &User) -> impl Future<Output = laravel::Result<Visible>> + Send {

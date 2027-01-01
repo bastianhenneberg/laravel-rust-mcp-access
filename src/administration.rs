@@ -7,6 +7,9 @@
 //! `flash.toast`: `{ "type": "success", "message": "mcp-access.settings.saved" }`, a key of the package's own wording
 //! for the application to translate and show.
 //!
+//! Before a change that opens something, the application may ask for a confirmation with
+//! [`McpAdministration::confirm_opening`](crate::McpAdministration::confirm_opening).
+//!
 //! These routes are not behind the switch they change, so MCP can be switched on again where it was switched off.
 
 use std::collections::BTreeMap;
@@ -20,7 +23,8 @@ use laravel_rust_api_tokens::Text;
 use serde::Serialize;
 
 use crate::area::Areas;
-use crate::settings::{Changes, Outcome, Switched};
+use crate::oversight::Administration;
+use crate::settings::{Changes, Opener, Outcome, Switched};
 use crate::{AreaState, McpSettings, SETTINGS_CHANGED};
 
 /// The switches as a client reads them: whether MCP answers, and each area with its state, in the order the
@@ -162,21 +166,28 @@ pub async fn show(
 ///
 /// # Errors
 ///
-/// `422` for a state no area takes, or when the switches can't be stored.
+/// `422` for a state no area takes; what
+/// [`McpAdministration::confirm_opening`](crate::McpAdministration::confirm_opening) answers to a change that opens
+/// something; or when the switches can't be stored.
 pub async fn update(input: ValidRequest<SwitchedSettings>) -> laravel::Result<Response> {
     let (switched, request) = input.into_parts();
     let declared = laravel::resolve::<Areas>().await?;
+    let administration = laravel::resolve::<Administration>().await?;
     // Only what is switched away from on is kept.
     let areas = switched
         .areas
         .into_iter()
         .filter(|(_, state)| *state != AreaState::On)
         .collect();
-    McpSettings::switched(switched.enabled, areas)
-        .save_declared(&declared)
+    let opener = Opener {
+        administration: &administration,
+        request: &request,
+    };
+    let outcome = McpSettings::switched(switched.enabled, areas)
+        .save_declared(&declared, &opener)
         .await?;
 
-    answer(&request, Outcome::Stored).await
+    answer(&request, outcome).await
 }
 
 /// `PATCH /mcp/settings`: move the switches the request names, for every later request, and leave the others as they
@@ -185,16 +196,24 @@ pub async fn update(input: ValidRequest<SwitchedSettings>) -> laravel::Result<Re
 /// # Errors
 ///
 /// `422` for a state no area takes; `409` with [`SETTINGS_CHANGED`], as JSON, when someone else moved one of these
-/// switches since it was seen, where the page shows a toast instead; or when the switches can't be stored.
+/// switches since it was seen, where the page shows a toast instead; what
+/// [`McpAdministration::confirm_opening`](crate::McpAdministration::confirm_opening) answers to a change that opens
+/// something; or when the switches can't be stored.
 pub(crate) async fn change(input: ValidRequest<MovedSwitches>) -> laravel::Result<Response> {
     let (moved, request) = input.into_parts();
     let declared = laravel::resolve::<Areas>().await?;
-    let outcome = moved.changes(&declared).store().await?;
+    let administration = laravel::resolve::<Administration>().await?;
+    let opener = Opener {
+        administration: &administration,
+        request: &request,
+    };
+    let outcome = moved.changes(&declared).store(Some(&opener)).await?;
 
     answer(&request, outcome).await
 }
 
-/// The page again with a toast, or for a client that reads JSON the switches as stored.
+/// The page again with a toast, or for a client that reads JSON the switches as stored; the application's own answer
+/// where it asks for a confirmation first.
 async fn answer(
     #[cfg_attr(
         not(feature = "ui"),
@@ -208,6 +227,7 @@ async fn answer(
         let (r#type, message) = match outcome {
             Outcome::Stored => ("success", "mcp-access.settings.saved"),
             Outcome::MovedMeanwhile => ("error", "mcp-access.settings.changed_meanwhile"),
+            Outcome::Unconfirmed(answer) => return Ok(answer),
         };
         inertia::flash(
             "toast",
@@ -223,5 +243,6 @@ async fn answer(
     match outcome {
         Outcome::Stored => Ok(Json(Switches::current().await?).into_response()),
         Outcome::MovedMeanwhile => Err(laravel::abort_with(409, lang::get!(SETTINGS_CHANGED))),
+        Outcome::Unconfirmed(answer) => Ok(answer),
     }
 }

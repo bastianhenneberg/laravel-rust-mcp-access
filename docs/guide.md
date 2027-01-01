@@ -545,6 +545,12 @@ import { McpAccessUi } from '@/vendor/mcp-access/ui';
 options or a day, so your table draws them with its own filter controls. The pages also need `react` 19 and
 `@inertiajs/react` 3.
 
+Where your `McpAdministration` asks for a confirmation before MCP or an area opens (`confirm_opening`), the settings page
+shows the reason you refuse with, the first of the validation errors, at the switch. Hand `McpAccessUi` a component
+`Confirmation` that lets one confirm, and the page shows it above the switches:
+`<McpAccessUi DataTable={DataTable} Confirmation={Confirmation}>`. It takes no props, so give what it needs to the page
+as a shared prop.
+
 After a change the package flashes a toast, `flash.toast`, whose `message` is a key of its wording, such as
 `mcp-access.tokens.revoked`. A toast shows on whichever page the change leads to, so the wording of the toasts alone is
 in `@/vendor/mcp-access/toasts` (`toasts`, by language), small enough to load with every page; the rest of the wording
@@ -1078,6 +1084,13 @@ impl McpAdministration for Administration {
 - `may_name_without_tokens`, `kind_label`, `made_by` and `revoked` have defaults: a filter keeps a holder's name only
   while it holds a token, a holder has no kind next to its name, the log shows who changed something in the browser by
   their name (`made_by` is asked once for every such person on a page), and nothing else happens on revoking.
+- `confirm_opening` has a default, too, which asks for nothing. Answer it to have the password confirmed again before
+  the settings page opens something: switches MCP on, or an area to a state that lets tokens do more. Whoever takes over
+  an open session then can't open what was closed; closing never asks. With `laravel-rust-authentication`, return `None`
+  while `Sudo::current(request.session()?, admin)` has a confirmation, and `sudo::required(request).map(Some)`
+  otherwise. What it returns is the answer to the request, and nothing is stored. It runs in the transaction of the
+  change, as what opens something is decided on the switches as the last change left them. The console and
+  `McpSettings::save` don't ask.
 - `revoked` is called in the transaction that revokes, and only for what this request revoked: a log entry it writes is
   stored with the revocation or not at all, and when it fails, the tokens keep working. Send a mail from
   `db::after_commit` there.
@@ -1138,6 +1151,8 @@ on, so a client that read them a while ago undoes what someone else switched off
 With `PATCH`, `enabled_seen` and `areas_seen` say how the client saw these switches before. One sent as it was seen
 isn't moved, so a form may send all its fields. One that someone else moved to another state meanwhile is left as it
 is: nothing is stored, and the answer is `409` with `SETTINGS_CHANGED`, or the page as it stands now with a toast.
+
+A change that opens something, with either of them, gets what your `confirm_opening` answers until it is confirmed.
 
 A client that asks for JSON (`Accept: application/json`) always gets JSON.
 

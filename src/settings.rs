@@ -4,12 +4,13 @@ use std::sync::OnceLock;
 use laravel::config::features::Store;
 use laravel::db::{self, col};
 use laravel::feature::{self, Feature, flag};
-use laravel::prelude::Enum;
+use laravel::prelude::{Enum, Request, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::area::{Areas, McpArea};
 use crate::events::McpSettingsChanged;
+use crate::oversight::Administration;
 use crate::switch::endpoint;
 
 /// How often a change of the switches is tried when the database ends it for a conflict with another.
@@ -33,6 +34,15 @@ pub enum AreaState {
 impl AreaState {
     /// Every state, from the most open.
     pub const ALL: &'static [AreaState] = &[AreaState::On, AreaState::ReadOnly, AreaState::Off];
+
+    /// Whether tokens may do more in this state than in `other`.
+    const fn is_more_open_than(self, other: Self) -> bool {
+        match self {
+            AreaState::On => !matches!(other, AreaState::On),
+            AreaState::ReadOnly => matches!(other, AreaState::Off),
+            AreaState::Off => false,
+        }
+    }
 }
 
 /// What is switched for MCP in the whole installation: the [switch](crate::endpoint) and, kept apart from it under
@@ -133,17 +143,19 @@ impl McpSettings {
     ///
     /// When the feature store can't be read or written, or a listener of the event fails.
     pub async fn save(self) -> laravel::Result<()> {
-        self.store(None).await
+        self.store(None, None).await?;
+
+        Ok(())
     }
 
     /// Stores the switches as [`save`](Self::save) does, for the areas `declared` names: any other area is another
     /// build's, and keeps the state stored for it. Read as on if it were dropped, it would open what was closed once a
-    /// build with it runs again.
-    pub(crate) async fn save_declared(self, declared: &Areas) -> laravel::Result<()> {
-        self.store(Some(declared)).await
+    /// build with it runs again. Where that opens anything, `opener` has to confirm it.
+    pub(crate) async fn save_declared(self, declared: &Areas, opener: &Opener<'_>) -> laravel::Result<Outcome> {
+        self.store(Some(declared), Some(opener)).await
     }
 
-    async fn store(self, declared: Option<&Areas>) -> laravel::Result<()> {
+    async fn store(self, declared: Option<&Areas>, opener: Option<&Opener<'_>>) -> laravel::Result<Outcome> {
         let first_read = OnceLock::new();
         Box::pin(db::transaction_with_attempts(CONFLICT_ATTEMPTS, async |_| {
             let before = Self::held(&first_read).await?;
@@ -155,10 +167,14 @@ impl McpSettings {
                     .areas
                     .extend(elsewhere.map(|(name, state)| (name.clone(), *state)));
             }
+            if let Some(refusal) = refusal_to_open(opener, &before, &after).await? {
+                return Ok(Outcome::Unconfirmed(refusal));
+            }
             after.switch_endpoint().await?;
             after.switch_areas().await?;
+            McpSettingsChanged::dispatch_if_changed(before, after).await?;
 
-            McpSettingsChanged::dispatch_if_changed(before, after).await
+            Ok(Outcome::Stored)
         }))
         .await
     }
@@ -174,7 +190,7 @@ impl McpSettings {
             enabled,
             areas: BTreeMap::new(),
         }
-        .store()
+        .store(None)
         .await?;
 
         Ok(())
@@ -249,6 +265,18 @@ impl McpSettings {
                 .all(|name| self.state_of(name) == other.state_of(name))
     }
 
+    /// Whether tokens may do more anywhere than with `before`: MCP is switched on, or an area is more open. An area
+    /// counts while MCP is off, too: it would be open once MCP is back on.
+    fn open_more_than(&self, before: &Self) -> bool {
+        let opens_an_area = self
+            .areas
+            .keys()
+            .chain(before.areas.keys())
+            .any(|name| self.state_of(name).is_more_open_than(before.state_of(name)));
+
+        opens_an_area || (self.enabled && !before.enabled)
+    }
+
     /// The state of the area stored as `name`.
     pub(crate) fn state_of(&self, name: &str) -> AreaState {
         self.areas.get(name).copied().unwrap_or_default()
@@ -288,24 +316,49 @@ pub(crate) struct Changes {
     pub(crate) areas: BTreeMap<String, Switched<AreaState>>,
 }
 
-/// What became of [`Changes`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What became of a change of the switches.
+#[derive(Debug)]
 pub(crate) enum Outcome {
     Stored,
     /// Nothing was stored: someone else had moved one of the switches since it was seen.
     MovedMeanwhile,
+    /// Nothing was stored: the change opens something, and the application answers this until it is confirmed.
+    Unconfirmed(Response),
+}
+
+/// Whoever changes the switches with a request, whom the application may ask to confirm before anything opens.
+pub(crate) struct Opener<'a> {
+    pub(crate) administration: &'a Administration,
+    pub(crate) request: &'a Request,
+}
+
+/// What the application answers in place of the change from `before` to `after`, if it opens something that `opener`
+/// has yet to confirm. Without one, as in the console, nobody is asked.
+async fn refusal_to_open(
+    opener: Option<&Opener<'_>>,
+    before: &McpSettings,
+    after: &McpSettings,
+) -> laravel::Result<Option<Response>> {
+    match opener {
+        Some(opener) if after.open_more_than(before) => opener.administration.0.confirm_opening(opener.request).await,
+        _ => Ok(None),
+    }
 }
 
 impl Changes {
     /// Stores the moved switches for every later request, all or none, over what the last change left, and dispatches
-    /// [`McpSettingsChanged`](crate::events::McpSettingsChanged) when that changes anything.
-    pub(crate) async fn store(self) -> laravel::Result<Outcome> {
+    /// [`McpSettingsChanged`](crate::events::McpSettingsChanged) when that changes anything. Where that opens anything,
+    /// `opener`, if there is one, has to confirm it.
+    pub(crate) async fn store(self, opener: Option<&Opener<'_>>) -> laravel::Result<Outcome> {
         let first_read = OnceLock::new();
         Box::pin(db::transaction_with_attempts(CONFLICT_ATTEMPTS, async |_| {
             let before = McpSettings::held(&first_read).await?;
             let Some(after) = self.over(&before) else {
                 return Ok(Outcome::MovedMeanwhile);
             };
+            if let Some(refusal) = refusal_to_open(opener, &before, &after).await? {
+                return Ok(Outcome::Unconfirmed(refusal));
+            }
             after.switch_endpoint().await?;
             if !self.areas.is_empty() {
                 after.switch_areas().await?;

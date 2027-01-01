@@ -161,6 +161,24 @@ pub trait McpAdministration: Send + Sync + 'static {
     /// The application always answers it: there is no default.
     fn may_switch(&self, admin: &Self::Admin) -> impl Future<Output = laravel::Result<bool>> + Send;
 
+    /// Asked before `admin` opens something with `request` on the routes of
+    /// [`settings_routes`](crate::settings_routes): switches MCP on, or an area to a state that lets tokens do more. An
+    /// answer is sent in place of the change and nothing is stored, as when this fails; `None` lets the change through,
+    /// as by default.
+    ///
+    /// It is where an application asks for the password again, so that whoever takes over an open session can't open
+    /// what was closed. Closing never asks. Whether a change opens something is decided on the switches as they are
+    /// stored, under the lock every change of them waits for, so this runs in that transaction: answer from the session
+    /// and keep it short. The console and [`McpSettings::save`](crate::McpSettings::save) don't ask.
+    fn confirm_opening(
+        &self,
+        admin: &Self::Admin,
+        request: &Request,
+    ) -> impl Future<Output = laravel::Result<Option<Response>>> + Send {
+        let _ = (admin, request);
+        std::future::ready(Ok(None))
+    }
+
     /// Whose tokens and log entries `admin` may learn of.
     fn visible(&self, admin: &Self::Admin) -> impl Future<Output = laravel::Result<Visible>> + Send;
 
@@ -292,6 +310,7 @@ type Boxed<'a, T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send + 'a>
 pub(crate) trait Administer: Send + Sync {
     fn may_oversee<'a>(&'a self, request: &'a Request) -> Boxed<'a, bool>;
     fn may_switch<'a>(&'a self, request: &'a Request) -> Boxed<'a, bool>;
+    fn confirm_opening<'a>(&'a self, request: &'a Request) -> Boxed<'a, Option<Response>>;
     fn visible<'a>(&'a self, request: &'a Request) -> Boxed<'a, Visible>;
     fn describe<'a>(
         &'a self,
@@ -330,6 +349,10 @@ impl<A: McpAdministration> Administer for Erased<A> {
                 None => Ok(false),
             }
         })
+    }
+
+    fn confirm_opening<'a>(&'a self, request: &'a Request) -> Boxed<'a, Option<Response>> {
+        Box::pin(async move { self.0.confirm_opening(&admin::<A>(request).await?, request).await })
     }
 
     fn visible<'a>(&'a self, request: &'a Request) -> Boxed<'a, Visible> {
@@ -376,6 +399,11 @@ impl Administer for Nobody {
 
     fn may_switch<'a>(&'a self, _: &'a Request) -> Boxed<'a, bool> {
         Box::pin(std::future::ready(Ok(false)))
+    }
+
+    // Nobody gets past `may_switch` to ask.
+    fn confirm_opening<'a>(&'a self, _: &'a Request) -> Boxed<'a, Option<Response>> {
+        Box::pin(std::future::ready(Err(laravel::abort(404))))
     }
 
     fn visible<'a>(&'a self, _: &'a Request) -> Boxed<'a, Visible> {

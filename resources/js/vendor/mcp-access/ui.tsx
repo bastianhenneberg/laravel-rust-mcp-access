@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext } from 'react';
+import { type ComponentType, createContext, type ReactNode, useContext } from 'react';
 
 /** A column of a list: `id` is also the name the server sorts by. */
 export interface McpTableColumn<T> {
@@ -39,19 +39,31 @@ export interface McpTableProps<T> {
 
 export type McpDataTable = <T extends object>(props: McpTableProps<T>) => ReactNode;
 
-const DataTable = createContext<McpDataTable | null>(null);
+interface Parts {
+    DataTable: McpDataTable;
+    /** Where one confirms who one is, above the switches: for an application whose server asks for it before it opens
+     * something. */
+    Confirmation?: ComponentType;
+}
 
-/** Hands the application's table to the package's pages and components below it, so their lists look like all of its lists. */
-export function McpAccessUi({ DataTable: table, children }: { DataTable: McpDataTable; children: ReactNode }) {
-    return <DataTable.Provider value={table}>{children}</DataTable.Provider>;
+const Ui = createContext<Parts | null>(null);
+
+/** Hands the application's parts to the package's pages and components below it, so their lists look like all of its lists. */
+export function McpAccessUi({ children, ...parts }: Parts & { children: ReactNode }) {
+    return <Ui.Provider value={parts}>{children}</Ui.Provider>;
 }
 
 export function useDataTable(): McpDataTable {
-    const table = useContext(DataTable);
+    const parts = useContext(Ui);
 
-    if (!table) {
+    if (!parts) {
         throw new Error('laravel-rust-mcp-access: render its pages and components inside <McpAccessUi DataTable={…}>.');
     }
 
-    return table;
+    return parts.DataTable;
+}
+
+/** The settings page needs no table, so an application may render it without `McpAccessUi`. */
+export function useConfirmation(): ComponentType | undefined {
+    return useContext(Ui)?.Confirmation;
 }
