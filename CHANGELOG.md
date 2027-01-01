@@ -4,6 +4,40 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.16.2 – 2027-01-02
+
+Switching MCP or an area on can ask for the password again, and the list of everyone's tokens counts only holders the
+application knows.
+
+### Upgrading
+
+With `ui`, run `laravel mcp-access:ui`, then `laravel wayfinder:generate`, as after every update. No table changes, and
+without the two answers below everything works as before.
+
+- To have the password confirmed before anything opens, answer `confirm_opening` in your `McpAdministration` and hand
+  `McpAccessUi` a `Confirmation`.
+- Where your application issues API tokens to others than people and service accounts, such as devices, name the kinds
+  your `describe` knows in `holder_kinds`.
+
+### Added
+
+- `McpAdministration::confirm_opening`: what the application answers before `PUT` or `PATCH /mcp/settings` opens
+  something, such as a request for the password, so that whoever takes over an open session can't switch on what was
+  closed. It is asked only when MCP is switched on or an area lets tokens do more than it did, compared with the
+  switches as the last change left them. Closing never asks. The default asks for nothing.
+- `McpAccessUi` takes a component `Confirmation`, which the settings page shows above the switches, and the page shows
+  at the switch why a change was refused.
+- `McpAdministration::holder_kinds`: the kinds of holders the application knows. The default counts every kind.
+- `administration::change`, the handler behind `PATCH /mcp/settings`, and its input `MovedSwitches` are public, as
+  `show` and `update` are.
+
+### Fixed
+
+- With `holder_kinds`, tokens of other kinds of holders, which the list leaves out, no longer count in its total or
+  leave its pages empty.
+- A long title, or a token's long name without a space, breaks instead of running off a phone. The name cut off the new
+  token, which is shown only once, and ran out of the question before revoking.
+
 ## 0.16.1 – 2026-12-29
 
 A settings page left open no longer switches MCP back on that someone else switched off meanwhile.
