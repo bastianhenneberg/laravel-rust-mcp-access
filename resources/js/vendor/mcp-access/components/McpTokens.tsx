@@ -80,7 +80,9 @@ export function McpTokensSection({
         >
             {shown && (
                 <div className="grid gap-4">
-                    <p className="text-sm font-medium">{t('mcp-access.tokens.shown_title', { name: shown.name })}</p>
+                    <p className="text-sm font-medium wrap-anywhere">
+                        {t('mcp-access.tokens.shown_title', { name: shown.name })}
+                    </p>
                     <FieldDescription>{t('mcp-access.tokens.shown_hint')}</FieldDescription>
                     <code className="rounded-md bg-muted p-4 font-mono text-sm break-all">{shown.plain}</code>
                     {shown.command && (

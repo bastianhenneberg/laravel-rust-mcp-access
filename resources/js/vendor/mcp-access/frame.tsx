@@ -56,10 +56,10 @@ export function FormSection({
         <section
             id={anchor}
             aria-labelledby={id}
-            className="grid gap-x-10 gap-y-4 border-t pt-8 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
+            className="grid grid-cols-1 gap-x-10 gap-y-4 border-t pt-8 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
         >
             <div className="grid content-start gap-1">
-                <h2 id={id} className="text-base font-medium">
+                <h2 id={id} className="text-base font-medium wrap-anywhere">
                     {title}
                 </h2>
                 {description && <FieldDescription>{description}</FieldDescription>}
@@ -120,7 +120,9 @@ export function ConfirmDialog({
             >
                 <form onSubmit={submit} className="flex min-h-0 flex-col gap-6">
                     <DialogHeader>
-                        <DialogTitle>{title}</DialogTitle>
+                        <DialogTitle>
+                            <span className="wrap-anywhere">{title}</span>
+                        </DialogTitle>
                         <DialogDescription>{description}</DialogDescription>
                     </DialogHeader>
                     {/* On a low window the fields scroll and the buttons stay in sight. The padding keeps focus
