@@ -23,7 +23,9 @@ export type McpTableFilter =
       }
     | { kind: 'date'; name: string; label: string };
 
-/** A list as the application draws all of its lists; with `query` and `pages` the server sorts, filters and pages it. */
+/**
+ * A list as the application draws all of its lists; with `query` and `pages` the server sorts, filters and pages it.
+ */
 export interface McpTableProps<T> {
     id: string;
     label: string;
@@ -41,14 +43,16 @@ export type McpDataTable = <T extends object>(props: McpTableProps<T>) => ReactN
 
 interface Parts {
     DataTable: McpDataTable;
-    /** Where one confirms who one is, above the switches: for an application whose server asks for it before it opens
-     * something. */
+    /** Lets one confirm who one is, for an application that asks for it before MCP or an area opens. */
     Confirmation?: ComponentType;
 }
 
 const Ui = createContext<Parts | null>(null);
 
-/** Hands the application's parts to the package's pages and components below it, so their lists look like all of its lists. */
+/**
+ * Hands the application's table to the package's pages and components below it, so their lists look like all of its
+ * lists, and its confirmation to the settings page.
+ */
 export function McpAccessUi({ children, ...parts }: Parts & { children: ReactNode }) {
     return <Ui.Provider value={parts}>{children}</Ui.Provider>;
 }

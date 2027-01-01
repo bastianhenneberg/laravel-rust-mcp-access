@@ -122,8 +122,8 @@ export function McpActionLog({
                         {holders && <div className="w-full sm:hidden">{holderOf(action)}</div>}
                         <span className="font-mono wrap-break-word">{breakable(action.tool)}</span>
                         <ListBadge variant={outcome.variant}>{t(outcome.name)}</ListBadge>
-                        {/* Where the column that names it is hidden, the badge says for whom an agent acted; an account's name
-                            may have no place to break. */}
+                        {/* Where the column that names it is hidden, the badge says for whom an agent acted; an account's
+                            name may have no place to break. */}
                         {action.agent && (
                             <ListBadge variant="outline" className="wrap-anywhere md:hidden">
                                 {viaAgent(action.agent, action.session)}
